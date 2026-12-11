@@ -25,6 +25,20 @@ const PlanCanvas = dynamic(() => import("@/features/home/canvas").then((m) => m.
   loading: () => <div className="skeleton h-[620px] w-full" aria-label="Loading floor plan" />,
 });
 
+const Viewer3D = dynamic(() => import("@/features/home/viewer-3d").then((m) => m.Viewer3D), {
+  ssr: false,
+  loading: () => <div className="flex h-full items-center justify-center text-sm text-fg-muted">Opening your furnished home…</div>,
+});
+
+class Home3DBoundary extends React.Component<{ children: React.ReactNode; onBack: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center"><p>This browser couldn’t open the 3D view.</p><Button onClick={this.props.onBack}>Back to 2D plan</Button></div>;
+    return this.props.children;
+  }
+}
+
 const DEFAULT_LAYERS: Layers = { walls: true, openings: true, rooms: true, furniture: true, appliances: true, dimensions: false, labels: true, grid: true };
 const SETTINGS: DraftSettings = { wallThickness: 10, snap: true, ortho: false, grid: true, layers: DEFAULT_LAYERS };
 const TOOLS: { tool: Tool; label: string; icon: React.ReactNode }[] = [
@@ -40,6 +54,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const [home, setHome] = React.useState(initialHome);
   const [history, dispatch] = React.useReducer(historyReducer, initialHome.doc, initHistory);
   const [mode, setMode] = React.useState<"view" | "edit">(initialEdit ? "edit" : "view");
+  const [view, setView] = React.useState<"plan" | "3d">("plan");
   const [tool, setTool] = React.useState<Tool>("select");
   const [selection, setSelection] = React.useState<Selection>(null);
   const [drawerAsset, setDrawerAsset] = React.useState<string | null>(null);
@@ -104,6 +119,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const commit = (next: FloorDoc) => dispatch({ type: "commit", doc: next });
 
   const switchMode = (next: "view" | "edit") => {
+    setView("plan");
     setMode(next);
     setTool("select");
     setSelection(null);
@@ -210,6 +226,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
           ) : <p className="truncate text-sm font-semibold">{home.name}</p>}
           <p className="px-2 text-xs text-fg-subtle">{home.kind === "sample" ? "Editable sample · separate from your home" : savedAt}</p>
         </div>
+        <Segmented value={view} onChange={(next) => { setView(next); if (next === "3d") setMode("view"); }} label="Home view" options={[{ value: "plan", label: "2D plan" }, { value: "3d", label: "3D home" }]} />
         <Segmented value={mode} onChange={switchMode} label="Editor mode" options={[{ value: "view", label: "View", icon: <Eye /> }, { value: "edit", label: "Edit layout", icon: <Pencil /> }]} />
         {home.kind === "sample" ? <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)}><RotateCcw aria-hidden /> Reset sample</Button> : <Button asChild variant="ghost" size="sm"><Link href="/"><House aria-hidden /> New home</Link></Button>}
       </header>
@@ -254,12 +271,12 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
         )}
 
         <main className="relative min-w-0 flex-1 bg-[var(--plan-bg)]" aria-label="Floor plan editor">
-          <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} onDeleteSelection={removeSelection} onKeyDown={(event) => {
+          {view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} onDeleteSelection={removeSelection} onKeyDown={(event) => {
             if ((event.key === "Delete" || event.key === "Backspace") && selection?.kind === "object") { event.preventDefault(); removeSelection(); }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); dispatch({ type: event.shiftKey ? "redo" : "undo" }); }
-          }} />
+          }} />}
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between gap-3">
-            <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
+            <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{view === "3d" ? "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
             <p className="rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-subtle shadow-sm">{savedAt}</p>
           </div>
         </main>

@@ -7,7 +7,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
 import { boundsOf, centre, newId, objectBounds, roomPolygon, type FloorDoc } from "./model";
-import { FURNITURE_FILL, PLAN, ROOM_FILL } from "./palette";
+import { Furniture3D } from "./furniture-3d";
+import { PLAN, ROOM_FILL } from "./palette";
 
 /**
  * Live 3D view generated from the same drawing as the 2D plan — walls,
@@ -63,7 +64,7 @@ function RoomFloor({ pts, colour }: { pts: Pt[]; colour: string }) {
 }
 
 export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc; wallHeight: number; pins: Record<string, Pin>; onOpenAsset?: (assetId: string) => void }) {
-  const [cut, setCut] = React.useState<"full" | "cutaway">("full");
+  const [cut, setCut] = React.useState<"full" | "cutaway">("cutaway");
   const [hover, setHover] = React.useState<string | null>(null);
   const H = cut === "full" ? wallHeight : 100;
 
@@ -140,16 +141,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc
           );
         })}
 
-        {doc.objects.filter((o) => o.kind === "furniture").map((o) => {
-          const bb = objectBounds(o);
-          const h = o.furnitureType?.startsWith("bed") ? 45 : o.furnitureType === "wardrobe" ? 190 : o.furnitureType === "counter" ? 90 : o.furnitureType === "shelf" ? 180 : 60;
-          return (
-            <mesh key={o.id} position={[m(bb.x + bb.width / 2), m(Math.min(h, H) / 2), m(bb.y + bb.height / 2)]} castShadow>
-              <boxGeometry args={[m(bb.width), m(Math.min(h, H)), m(bb.height)]} />
-              <meshStandardMaterial color={FURNITURE_FILL} />
-            </mesh>
-          );
-        })}
+        {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <Furniture3D key={o.id} object={o} />)}
 
         {doc.objects.filter((o) => o.kind === "asset" && o.assetId && pins[o.assetId]).map((o) => {
           const pin = pins[o.assetId!];
