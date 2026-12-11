@@ -1,4 +1,5 @@
 import { furnitureSpec, newId, roomPolygon, type FloorDoc, type PlanObject, type RoomShape, type RoomType } from "./model";
+import { furnishStarterBedrooms } from "./starter-furniture";
 import { DEFAULTS, nearestWall, rectPolygon, wallsFromPolygons, type OpeningKind } from "./cad";
 
 /**
@@ -337,7 +338,7 @@ export const TEMPLATES: HomeTemplate[] = [
         name: "Main floor",
         level: 1,
         rooms: [
-          room("Living & dining", "living", 0, 0, 6.2, 4.6, [{ type: "sofa", x: 1.6, y: 3.65 }, { type: "dining_table", x: 4.8, y: 2.4, rotate: 90 }, { type: "tv_console", x: 1.6, y: 0.3 }]),
+          room("Living & dining", "living", 0, 0, 6.2, 4.6, [{ type: "sofa", x: 1.6, y: 3.65, rotate: 180 }, { type: "dining_table", x: 4.8, y: 2.4, rotate: 90 }, { type: "tv_console", x: 1.6, y: 0.3 }]),
           room("Balcony", "balcony", 0, 4.6, 6.2, 1.6),
           room("Kitchen", "kitchen", 6.2, 0, 2.8, 3.0, [{ type: "counter", at: "right", rotate: 90 }]),
           room("Entry hall", "corridor", 6.2, 3.0, 2.8, 1.6),
@@ -459,7 +460,7 @@ export function suggestedTemplate(propertyType: string, hdbFlatType?: string | n
 function placeFurniture(r: TemplateRoom, f: TemplateFurniture): PlanObject | null {
   const spec = furnitureSpec(f.type);
   if (!spec) return null;
-  const rotation = f.rotate ?? 0;
+  const rotation = f.rotate ?? (f.type === "sofa" && f.at === "bottom" ? 180 : 0);
   const rotated = rotation % 180 !== 0;
   // Visual footprint after rotation
   const fw = rotated ? spec.h : spec.w;
@@ -526,7 +527,7 @@ export function instantiateFloor(floor: TemplateFloor): FloorDoc {
       flip: spec.flip ?? false, hingeEnd: spec.hingeEnd ?? false, style: spec.style, height: defaults.height, sill: defaults.sill,
     }];
   });
-  return { rooms, objects, geometry: { walls, openings, dimensions: [], labels: [] } };
+  return furnishStarterBedrooms({ rooms, objects, geometry: { walls, openings, dimensions: [], labels: [] } });
 }
 
 /** Canvas extent for a floor, with breathing room around the rooms. */
