@@ -6,9 +6,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
-import { boundsOf, centre, newId, objectBounds, roomPolygon, type FloorDoc } from "./model";
+import { boundsOf, centre, newId, objectBounds, roomPolygon, type FloorDoc, type PlanObject } from "./model";
 import { Furniture3D } from "./furniture-3d";
-import { PLAN, ROOM_FILL } from "./palette";
+import { PLAN } from "./palette";
 
 /**
  * Live 3D view generated from the same drawing as the 2D plan — walls,
@@ -54,17 +54,21 @@ function WallPiece({ w, t0, t1, y0, y1, colour = WALL_COLOUR, opacity = 1 }: { w
 function RoomFloor({ pts, colour }: { pts: Pt[]; colour: string }) {
   const geometry = React.useMemo(() => {
     const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(m(p.x), -m(p.y))));
-    return new THREE.ShapeGeometry(shape);
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
   }, [pts]);
+  React.useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} receiveShadow>
+    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.095, 0]} receiveShadow>
       <meshStandardMaterial color={colour} side={THREE.DoubleSide} />
     </mesh>
   );
 }
 
-export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc; wallHeight: number; pins: Record<string, Pin>; onOpenAsset?: (assetId: string) => void }) {
+export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: { doc: FloorDoc; wallHeight: number; pins: Record<string, Pin>; onOpenAsset?: (assetId: string) => void; onEditObject?: (objectId: string) => void }) {
   const [cut, setCut] = React.useState<"full" | "cutaway">("cutaway");
+  const [angle, setAngle] = React.useState<"angled" | "overhead">("angled");
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const selected = doc.objects.find((object) => object.id === selectedId);
   const [hover, setHover] = React.useState<string | null>(null);
   const H = cut === "full" ? wallHeight : 100;
 
@@ -81,15 +85,15 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc
   const target = React.useMemo<[number, number, number]>(() => [cx, 0, cz], [cx, cz]);
   // Frame the whole plan from above at an angle, never closer than ~9 m.
   const distance = Math.max(span * 1.45, 9);
-  const camPos: [number, number, number] = [cx + distance * 0.42, distance * 0.78, cz + distance * 0.62];
+  const camPos: [number, number, number] = angle === "overhead" ? [cx, distance * 1.15, cz + 0.01] : [cx + distance * 0.42, distance * 0.78, cz + distance * 0.62];
   const [viewKey, setViewKey] = React.useState(0);
 
   return (
     <div className="relative size-full bg-[var(--plan-bg)]">
-      <Canvas key={viewKey} flat shadows dpr={[1, 2]} camera={{ position: camPos, fov: 40 }} aria-label="3D view of the drawing">
+      <Canvas key={`${viewKey}-${angle}`} shadows dpr={[1, 1.5]} camera={{ position: camPos, fov: 40, near: 0.1, far: 300 }} onPointerMissed={() => setSelectedId(null)} onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFSoftShadowMap; }} aria-label="3D view of the drawing">
         <color attach="background" args={[PLAN.bg]} />
         <hemisphereLight args={["#ffffff", "#e6e1d6", 1.5]} />
-        <directionalLight position={[cx + 8, 16, cz + 6]} intensity={1.2} castShadow shadow-mapSize={[2048, 2048]} />
+        <directionalLight position={[cx + 8, 16, cz + 6]} intensity={2.2} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={100} shadow-normalBias={0.025} shadow-bias={-0.0001} />
         <Controls target={target} />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.01, cz]} receiveShadow>
@@ -97,11 +101,11 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc
           <meshStandardMaterial color="#efece5" />
         </mesh>
 
-        {doc.rooms.map((r) => <RoomFloor key={r.id} pts={roomPolygon(r)} colour={ROOM_FILL[r.roomType] ?? ROOM_FILL.other} />)}
+        {doc.rooms.map((r) => <RoomFloor key={r.id} pts={roomPolygon(r)} colour={r.roomType === "bedroom" ? "#d7c4a9" : r.roomType === "bathroom" ? "#d5ddda" : r.roomType === "balcony" ? "#c7c7b8" : "#e6dfd2"} />)}
 
         {walls.map((w) => (
           <group key={w.id}>
-            {wallSegments(w, openings).map(([t0, t1], i) => <WallPiece key={i} w={w} t0={t0} t1={t1} y0={0} y1={H} />)}
+            {wallSegments(w, openings).map(([t0, t1], i) => <group key={i}><WallPiece w={w} t0={t0} t1={t1} y0={0} y1={H} /><WallPiece w={{ ...w, thickness: w.thickness + 1.5 }} t0={t0} t1={t1} y0={0} y1={8} colour="#d4cbbd" /></group>)}
             {openings.filter((o) => o.wallId === w.id).map((o) => {
               const t0 = o.offset - o.width / 2, t1 = o.offset + o.width / 2;
               if (o.kind === "window") {
@@ -141,7 +145,10 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc
           );
         })}
 
-        {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <Furniture3D key={o.id} object={o} />)}
+        {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <group key={o.id} onClick={(event) => { event.stopPropagation(); setSelectedId(o.id); }}>
+          <Furniture3D object={o} />
+          {selectedId === o.id && <SelectionFootprint object={o} />}
+        </group>)}
 
         {doc.objects.filter((o) => o.kind === "asset" && o.assetId && pins[o.assetId]).map((o) => {
           const pin = pins[o.assetId!];
@@ -162,13 +169,30 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset }: { doc: FloorDoc
           );
         })}
       </Canvas>
-      <div className="pointer-events-none absolute left-3 top-3 rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">
-        {hover ? <span className="font-medium text-fg">{hover}</span> : "Drag to orbit · scroll to zoom · right-drag to pan"}
+      <div className="pointer-events-none absolute bottom-20 left-3 hidden rounded-md sm:block border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">
+        {hover ? <span className="font-medium text-fg">{hover}</span> : "Select furniture for sizes · drag to orbit · scroll to zoom"}
       </div>
-      <div className="absolute right-3 top-3 flex items-center gap-2">
+      <div className="absolute left-3 right-3 top-3 flex flex-wrap items-center justify-end gap-2">
+        <Segmented size="sm" label="Viewing angle" value={angle} onChange={setAngle} options={[{ value: "angled", label: "Angled" }, { value: "overhead", label: "From above" }]} />
         <button type="button" onClick={() => setViewKey((k) => k + 1)} className="h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs hover:text-fg">Reset view</button>
         <Segmented size="sm" label="Walls" value={cut} onChange={setCut} options={[{ value: "full", label: "Full walls" }, { value: "cutaway", label: "Cutaway" }]} />
       </div>
+      {selected && <div className="absolute bottom-20 left-3 right-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface/95 p-3 shadow-sm sm:left-auto sm:max-w-sm" role="status">
+        <div><p className="text-sm font-semibold">{selected.label || "Furniture"}</p><p className="text-sm text-fg-muted">{Math.round(selected.width)} × {Math.round(selected.height)} cm footprint</p><p className="text-xs text-fg-subtle">Furniture height is illustrative.</p></div>
+        {onEditObject && <button type="button" className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white" onClick={() => onEditObject(selected.id)}>Move or resize</button>}
+        <button type="button" className="px-2 py-2 text-sm text-fg-muted" onClick={() => setSelectedId(null)} aria-label="Close furniture details">Close</button>
+      </div>}
     </div>
   );
+}
+
+/** A floor-level outline uses the same centre and rotation as the actual object. */
+function SelectionFootprint({ object }: { object: PlanObject }) {
+  const w = m(object.width), d = m(object.height);
+  return <group position={[m(object.x + object.width / 2), 0.02, m(object.y + object.height / 2)]} rotation={[0, -object.rotation * Math.PI / 180, 0]}>
+    {[-1, 1].map((side) => <group key={side}>
+      <mesh position={[0, 0, side * d / 2]}><boxGeometry args={[w + 0.04, 0.02, 0.025]} /><meshBasicMaterial color={PLAN.accent} /></mesh>
+      <mesh position={[side * w / 2, 0, 0]}><boxGeometry args={[0.025, 0.02, d + 0.04]} /><meshBasicMaterial color={PLAN.accent} /></mesh>
+    </group>)}
+  </group>;
 }

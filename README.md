@@ -48,7 +48,7 @@ The guest editor has a **View** mode for opening appliance details and an **Edit
 - Wall snapping is intentionally light; hold Alt/Option while dragging to ignore it.
 - Undo and redo are available for layout and furniture changes.
 
-Use **3D home** to inspect the same arrangement with recognisable furniture and cutaway walls. Return to **2D plan** to edit. A fallback returns to the plan if the browser cannot start WebGL. **Download plan** saves the current visible 2D canvas as a PNG; use **Fit plan** first to bring the whole home into view. On smaller screens, **Furniture & sizes** opens the editing controls below the plan. Canvas height follows the actual toolbar height as controls wrap.
+Use **3D home** to inspect the same arrangement with rounded furniture, cabinet handles, open shelving, bathroom fixtures, soft shadows, material colours and cutaway walls. Choose **Angled** or **From above**, and select furniture to inspect its footprint; **Move or resize** returns to that piece in the 2D editor. Furniture heights and materials are illustrative, while footprints use your drawing dimensions. Return to **2D plan** to edit. A fallback returns to the plan if the browser cannot start WebGL. **Download plan** saves the current visible 2D canvas as a PNG; use **Fit plan** first to bring the whole home into view. On smaller screens, **Furniture & sizes** opens the editing controls below the plan. Canvas height follows the actual toolbar height as controls wrap.
 
 ### Rooms and measurements
 
