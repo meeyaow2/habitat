@@ -11,7 +11,7 @@ import {
   sub, unit, wallDir, wallLength, wallSegments,
   type Geometry, type Opening, type OpeningKind, type Pt, type SnapResult, type Wall,
 } from "./cad";
-import { docBounds, furniturePlacementIssues, moveBoundaryCorner, moveRoom, moveWallBoundary, newId, objectBounds, roomLabelPlacement, roomPolygon, snapFurnitureToRoom, withPolygon, type FloorDoc, type PlanObject, type Rect as R } from "./model";
+import { docBounds, furnitureAccessBlocked, furnitureAccessZones, furniturePlacementIssues, moveBoundaryCorner, moveRoom, moveWallBoundary, newId, objectBounds, roomLabelPlacement, roomPolygon, snapFurnitureToRoom, withPolygon, type FloorDoc, type PlanObject, type Rect as R } from "./model";
 import { FURNITURE_FILL, FURNITURE_STROKE, PLAN, ROOM_FILL, ROOM_FILL_SELECTED } from "./palette";
 import { iconImage } from "./icon-images";
 
@@ -61,6 +61,7 @@ type Props = {
   height: number;
   ariaLabel: string;
   showMeasurements?: boolean;
+  showClearances?: boolean;
   onKeyDown?: (e: React.KeyboardEvent) => void;
   onDeleteSelection?: () => void;
 };
@@ -940,6 +941,10 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
           <Layer listening={!drawing}>
             {L.rooms && doc.rooms.map(renderRoom)}
 
+            {props.showClearances && L.furniture && doc.objects.filter((o) => o.kind === "furniture").map((o) => {
+              const colour = furnitureAccessBlocked(displayedDoc, o) ? PLAN.warning : PLAN.accent;
+              return <Group key={`access-${o.id}`} listening={false}>{furnitureAccessZones(o).map((points, index) => <Line key={index} points={points.flatMap((p) => [p.x, p.y])} closed fill={colour} opacity={0.16} stroke={colour} strokeWidth={px(2)} dash={[px(6), px(4)]} />)}</Group>;
+            })}
             {L.furniture &&
               doc.objects.filter((o) => o.kind !== "asset").map((o) => {
                 const sel = isSel("object", o.id);
@@ -982,6 +987,13 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
             {L.walls && geo.walls.map(renderWall)}
             {L.openings && geo.openings.map(renderOpening)}
             {L.dimensions && geo.dimensions.map((d) => renderDimension(d, d.id))}
+            {selection?.kind === "object" && doc.objects.filter((o) => o.id === selection.id && o.kind === "furniture").map((o) => {
+              const b = objectBounds(o);
+              return <Group key={`size-${o.id}`} listening={false}>
+                {renderDimension({ id: "furniture-width", a: { x: b.x, y: b.y }, b: { x: b.x + b.width, y: b.y }, offset: -px(24) }, `width-${o.id}`, true)}
+                {renderDimension({ id: "furniture-depth", a: { x: b.x, y: b.y }, b: { x: b.x, y: b.y + b.height }, offset: px(24) }, `depth-${o.id}`, true)}
+              </Group>;
+            })}
             {displayedRooms.map(renderRoomLabel)}
             {(props.showMeasurements ? displayedRooms : selection?.kind === "room" ? displayedRooms.filter((room) => room.id === selection.id) : []).map(renderRoomMeasurements)}
             {L.labels &&

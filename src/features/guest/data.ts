@@ -17,6 +17,8 @@ export type GuestAsset = {
   note?: string;
 };
 
+import type { Arrangement } from "./arrangements";
+
 export type GuestHome = {
   version: 1;
   kind: "sample" | "own";
@@ -24,6 +26,8 @@ export type GuestHome = {
   templateKey: TemplateKey;
   propertyType: "hdb" | "condo" | "blank";
   doc: FloorDoc;
+  arrangements?: Arrangement[];
+  activeArrangementId?: string;
   assets: GuestAsset[];
   updatedAt: string;
 };

@@ -257,11 +257,12 @@ export function CadProperties({
     <PanelSection title="Furniture">
       <div className="flex flex-col gap-3">
         <p className="text-xs text-fg-muted">Drag on the plan. Use the corner handles to resize and the round handle to rotate.</p>
-        {issues.length > 0 && <p className="rounded-md bg-warning-soft px-2.5 py-2 text-xs text-warning">Placement hint: {issues.map((issue) => issue === "overlap" ? "overlaps another piece" : issue === "outside-room" ? "crosses a room edge" : "sits in a door swing").join(" · ")}. You can leave it here or adjust it.</p>}
+        {issues.length > 0 && <p className="rounded-md bg-warning-soft px-2.5 py-2 text-xs text-warning">Placement hint: {issues.map((issue) => issue === "overlap" ? "overlaps another piece" : issue === "outside-room" ? "crosses a room edge" : issue === "access-space" ? "may not have enough space in front to use comfortably" : "sits in a door swing").join(" · ")}. You can leave it here or adjust it.</p>}
+        <p className="text-xs text-fg-muted">Use your own furniture measurements, including the frame or handles.</p>
         <CommitInput id="obj-label" label="Label" value={o.label ?? ""} onCommit={(v) => update({ label: v.trim().slice(0, 60) || null })} />
         <div className="grid grid-cols-2 gap-2">
-          <CommitInput id="obj-w" label="Width" type="number" step="5" min="10" suffix="cm" value={String(Math.round(o.width))} onCommit={(v) => Number(v) >= 10 && update({ width: Math.round(Number(v)) })} />
-          <CommitInput id="obj-h" label="Depth" type="number" step="5" min="10" suffix="cm" value={String(Math.round(o.height))} onCommit={(v) => Number(v) >= 10 && update({ height: Math.round(Number(v)) })} />
+          <CommitInput id="obj-w" label="Width" type="number" step="5" min="10" suffix="cm" value={String(Math.round(o.width))} onCommit={(v) => Number.isFinite(Number(v)) && Number(v) >= 10 && Number(v) <= 2000 && update({ width: Math.round(Number(v)) })} />
+          <CommitInput id="obj-h" label="Depth" type="number" step="5" min="10" suffix="cm" value={String(Math.round(o.height))} onCommit={(v) => Number.isFinite(Number(v)) && Number(v) >= 10 && Number(v) <= 2000 && update({ height: Math.round(Number(v)) })} />
         </div>
         <NudgePad onNudge={onNudge} />
         <div className="flex flex-wrap gap-2">

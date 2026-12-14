@@ -188,6 +188,15 @@ describe("undo/redo history", () => {
 });
 
 describe("starter templates", () => {
+  it("starts every bedroom with furniture inside it and clear of other furniture and door swings", () => {
+    for (const template of TEMPLATES) for (const floor of template.floors) {
+      const drawing = instantiateFloor(floor);
+      for (const object of drawing.objects.filter((o) => o.furnitureType?.startsWith("bed") || o.furnitureType === "wardrobe")) {
+        expect(furniturePlacementIssues(drawing, object), `${template.key}: ${object.furnitureType}`).toEqual([]);
+      }
+    }
+  });
+
   for (const t of TEMPLATES) {
     describe(t.label, () => {
       for (const floor of t.floors) {

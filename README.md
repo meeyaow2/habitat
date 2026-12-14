@@ -28,7 +28,8 @@ No sign-in, database, or external service is needed for the homepage planner.
 
 - Habitat keeps one personal guest home and one separate furnished sample in `localStorage`.
 - Layout, furniture, appliance, dimension, and name edits survive a refresh in the same browser.
-- Opening another starter card creates a fresh personal guest home from that template.
+- Copy the current drawing to **Option B**, switch between A and B, or compare both plans side by side. Both arrangements save in the same browser. Older saved homes open as Option A.
+- **Continue my home** reopens your saved home. Opening a new starter card asks before replacing the personal home and its arrangements.
 - Guest data is not synced between browsers or devices and is removed if the browser's site data is cleared.
 - The bundled sample does not expire after 24 hours.
 
@@ -41,9 +42,13 @@ The guest editor has a **View** mode for opening appliance details and an **Edit
 - Add a sofa, armchair, coffee table, dining table, queen bed, single bed, wardrobe, or desk.
 - Drag furniture freely between rooms, rotate it in 90° steps, resize it with handles or exact width/depth values, duplicate it, or remove it.
 - Furniture keeps its physical size when a room or the whole flat is resized.
-- Gentle placement hints identify overlaps, room-edge crossings, and door-swing conflicts without preventing experimentation.
+- Gentle placement hints identify overlaps, room-edge crossings, door-swing conflicts, and obstructed furniture access.
+- **Show access space** overlays suggested 60 cm areas in front of wardrobes and desks and along dining-table seating sides. These are adjustable planning guides.
+- Selecting furniture shows its measurements and a quick toolbar for rotating, copying, and removing it. Enter your furniture's actual width and depth in the properties panel.
 - Wall snapping is intentionally light; hold Alt/Option while dragging to ignore it.
 - Undo and redo are available for layout and furniture changes.
+
+Use **3D home** to inspect the same arrangement with rounded furniture, cabinet handles, open shelving, bathroom fixtures, soft shadows, material colours and cutaway walls. Choose **Angled** or **From above**, and select furniture to inspect its footprint; **Move or resize** returns to that piece in the 2D editor. Furniture heights and materials are illustrative, while footprints use your drawing dimensions. Return to **2D plan** to edit. A fallback returns to the plan if the browser cannot start WebGL. **Download plan** saves the current visible 2D canvas as a PNG; use **Fit plan** first to bring the whole home into view. On smaller screens, **Furniture & sizes** opens the editing controls below the plan. Canvas height follows the actual toolbar height as controls wrap.
 
 ### Rooms and measurements
 
@@ -54,6 +59,8 @@ The guest editor has a **View** mode for opening appliance details and an **Edit
 - Shared boundaries resize both adjoining rooms. Household shelter walls remain fixed in the furnished starter plans.
 
 ### Walls, doors, and windows
+
+Open **Adjust floor plan** to reveal wall, room, door, and window tools.
 
 - Select a wall to reveal a highlighted boundary, a centre drag handle, endpoint handles, and exact length and thickness fields.
 - Dragging a wall moves the connected corners and updates the wall, adjoining room polygons, coloured floor fills, labels, and areas as one undoable edit.

@@ -228,15 +228,42 @@ export function objectBounds(o: Pick<PlanObject, "x" | "y" | "width" | "height" 
   return { x: cx - o.height / 2, y: cy - o.width / 2, width: o.height, height: o.width };
 }
 
-export type FurniturePlacementIssue = "overlap" | "outside-room" | "door-swing";
+export type FurniturePlacementIssue = "overlap" | "outside-room" | "door-swing" | "access-space";
 
 const intersects = (a: Rect, b: Rect, inset = 0) => a.x + inset < b.x + b.width && a.x + a.width - inset > b.x && a.y + inset < b.y + b.height && a.y + a.height - inset > b.y;
+
+/** Suggested access areas, using centimetres and the same rotation as the furniture. */
+export function furnitureAccessZones(object: PlanObject): Pt[][] {
+  const w = object.width, h = object.height;
+  const zones: Rect[] = object.furnitureType === "wardrobe" || object.furnitureType === "desk"
+    ? [{ x: 0, y: h, width: w, height: 60 }]
+    : object.furnitureType === "dining_table"
+      ? [{ x: 0, y: -60, width: w, height: 60 }, { x: 0, y: h, width: w, height: 60 }]
+      : [];
+  const angle = object.rotation * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return zones.map((zone) => rectPolygon(zone).map((p) => {
+    const dx = p.x - w / 2, dy = p.y - h / 2;
+    return { x: object.x + w / 2 + dx * cos - dy * sin, y: object.y + h / 2 + dx * sin + dy * cos };
+  }));
+}
+
+export function furnitureAccessBlocked(doc: FloorDoc, object: PlanObject): boolean {
+  const zones = furnitureAccessZones(object);
+  const room = roomAt(doc.rooms, centre(objectBounds(object)));
+  return zones.some((zone) => {
+    if (!room || zone.some((p) => !pointInPolygon(p, roomPolygon(room)))) return true;
+    const zoneBounds = bbox(zone);
+    return doc.objects.some((other) => other.id !== object.id && other.kind !== "asset" && other.furnitureType !== "dining_chair" && intersects(zoneBounds, objectBounds(other), 1));
+  });
+}
 
 /** Non-blocking arrangement hints for furniture. The editor still allows every placement. */
 export function furniturePlacementIssues(doc: FloorDoc, object: PlanObject): FurniturePlacementIssue[] {
   if (object.kind !== "furniture") return [];
   const bounds = objectBounds(object);
   const issues = new Set<FurniturePlacementIssue>();
+  if (furnitureAccessBlocked(doc, object)) issues.add("access-space");
   const centrePoint = centre(bounds);
   const room = roomAt(doc.rooms, centrePoint);
   const corners = [
