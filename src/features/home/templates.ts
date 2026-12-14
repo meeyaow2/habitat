@@ -8,7 +8,7 @@ import { DEFAULTS, nearestWall, rectPolygon, wallsFromPolygons, type OpeningKind
  * Condo layouts are illustrative, consistently scaled arrangements.
  */
 type TemplateRoom = { name: string; type: RoomType; x: number; y: number; w: number; h: number; furniture?: TemplateFurniture[]; locked?: boolean };
-type TemplateFurniture = { type: string; at?: "centre" | "top" | "bottom" | "left" | "right"; rotate?: number; x?: number; y?: number; kind?: "furniture" | "fixture" };
+type TemplateFurniture = { type: string; width?: number; at?: "centre" | "top" | "bottom" | "left" | "right"; rotate?: number; x?: number; y?: number; kind?: "furniture" | "fixture" };
 type TemplateOpening = { kind: OpeningKind; x: number; y: number; width?: number; flip?: boolean; hingeEnd?: boolean; style?: "single" | "double" | "sliding" | "pocket" };
 type TemplateFloor = { name: string; level: number; rooms: TemplateRoom[]; openings?: TemplateOpening[] };
 
@@ -74,7 +74,7 @@ const HDB_4_ROOM = scaleTemplateFloor({
     room("Main bedroom", "bedroom", 0, 0, 3.0, 4.2, [{ type: "bed_double", x: 1.0, y: 0.76, rotate: 270 }, { type: "wardrobe", x: 1.0, y: 3.85 }]),
     room("Bedroom 2", "bedroom", 3.0, 0, 2.6, 3.0, [{ type: "bed_single", x: 1.6, y: 0.55, rotate: 90 }, { type: "wardrobe", x: 0.35, y: 1.95, rotate: 90 }]),
     room("Bedroom 3", "bedroom", 5.6, 0, 2.6, 3.0, [{ type: "bed_single", x: 1.0, y: 0.55, rotate: 270 }, { type: "wardrobe", x: 2.25, y: 1.95, rotate: 90 }]),
-    room("Living room", "living", 8.2, 0, 3.8, 5.2, [{ type: "tv_console", at: "top" }, { type: "sofa", at: "bottom" }, { type: "coffee_table", at: "centre" }]),
+    room("Living room", "living", 8.2, 0, 3.8, 5.2, [{ type: "tv_console", at: "top" }, { type: "sofa", x: 1.9, y: 3.45, rotate: 180 }, { type: "coffee_table", x: 1.9, y: 2.3 }]),
     room("Bedroom corridor", "corridor", 3.0, 3.0, 5.2, 1.2),
     room("Common bath", "bathroom", 1.6, 4.2, 1.9, 1.8, [
       { type: "toilet", x: 0.48, y: 1.28, kind: "fixture" }, { type: "basin", x: 1.48, y: 0.42, rotate: 90, kind: "fixture" }, { type: "shower", x: 0.52, y: 0.48, kind: "fixture" },
@@ -83,13 +83,13 @@ const HDB_4_ROOM = scaleTemplateFloor({
       { type: "toilet", x: 1.38, y: 1.28, kind: "fixture" }, { type: "basin", x: 0.42, y: 0.42, rotate: 90, kind: "fixture" }, { type: "shower", x: 1.36, y: 0.48, kind: "fixture" },
     ]),
     room("Dining", "dining", 5.4, 4.2, 2.8, 1.8, [
-      { type: "dining_table", at: "centre" },
+      { type: "dining_table", at: "centre", rotate: 90 },
       { type: "dining_chair", x: 0.38, y: 0.9 }, { type: "dining_chair", x: 2.42, y: 0.9 },
     ]),
     room("Air-con ledge", "balcony", 1.6, 6.0, 1.9, 1.98),
-    room("Service yard", "utility", 3.5, 6.0, 1.9, 2.3, [{ type: "counter", at: "bottom" }]),
+    room("Service yard", "utility", 3.5, 6.0, 1.9, 2.3),
     room("Kitchen", "kitchen", 5.4, 6.0, 2.8, 2.3, [
-      { type: "counter", at: "right", rotate: 90 }, { type: "sink", x: 2.48, y: 1.72, rotate: 90, kind: "fixture" }, { type: "hob", x: 2.48, y: 0.55, rotate: 90, kind: "fixture" },
+      { type: "counter", width: 2.05, at: "right", rotate: 90 }, { type: "sink", x: 2.48, y: 1.72, rotate: 90, kind: "fixture" }, { type: "hob", x: 2.48, y: 0.55, rotate: 90, kind: "fixture" },
     ]),
     room("Entrance", "corridor", 8.2, 5.2, 1.9, 2.0),
     room("Household shelter", "household_shelter", 10.1, 5.2, 1.9, 2.0, undefined, true),
@@ -121,8 +121,8 @@ export const TEMPLATES: HomeTemplate[] = [
         name: "Main floor",
         level: 1,
         rooms: [
-          room("Living & dining", "living", 0, 0, 4.4, 4.4, [{ type: "sofa", x: 1.55, y: 3.45 }, { type: "dining_table", x: 3.35, y: 2.0, rotate: 90 }]),
-          room("Kitchen", "kitchen", 0, 4.4, 2.4, 2.4, [{ type: "counter", at: "right", rotate: 90 }]),
+          room("Living & dining", "living", 0, 0, 4.4, 4.4, [{ type: "sofa", x: 1.55, y: 3.45, rotate: 180 }, { type: "dining_table", x: 3.2, y: 2.0, rotate: 90 }]),
+          room("Kitchen", "kitchen", 0, 4.4, 2.4, 2.4, [{ type: "counter", width: 2.1, at: "right", rotate: 90 }]),
           room("Bathroom", "bathroom", 2.4, 4.4, 2.0, 2.4),
           room("Bedroom", "bedroom", 4.4, 0, 3.4, 3.6, [
             { type: "bed_double", x: 2.38, y: 0.85, rotate: 90 },
@@ -161,7 +161,7 @@ export const TEMPLATES: HomeTemplate[] = [
           room("Main bedroom", "bedroom", 0, 0, 3.2, 3.0, [{ type: "bed_double", x: 1.02, y: 0.8, rotate: 270 }, { type: "wardrobe", x: 2.85, y: 1.9, rotate: 90 }]),
           room("Bedroom 2", "bedroom", 3.2, 0, 3.0, 3.0, [{ type: "bed_single", x: 1.0, y: 0.65, rotate: 270 }, { type: "wardrobe", x: 2.65, y: 1.9, rotate: 90 }]),
           room("Hallway", "corridor", 0, 3.0, 6.2, 1.0),
-          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [{ type: "sofa", x: 2.5, y: 3.35 }, { type: "dining_table", x: 1.0, y: 1.6, rotate: 90 }, { type: "tv_console", x: 2.7, y: 0.3 }]),
+          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [{ type: "sofa", x: 2.5, y: 3.35, rotate: 180 }, { type: "dining_table", x: 1.15, y: 1.6, rotate: 90 }, { type: "tv_console", x: 2.7, y: 0.3 }]),
           room("Main bath", "bathroom", 0, 4.0, 1.8, 2.1),
           room("Common bath", "bathroom", 1.8, 4.0, 1.8, 2.1),
           room("Dry kitchen", "dining", 3.6, 4.0, 2.0, 1.8),
@@ -214,10 +214,10 @@ export const TEMPLATES: HomeTemplate[] = [
           room("Bedroom 2", "bedroom", 3.4, 0, 3.0, 3.2, [{ type: "bed_single", x: 1.0, y: 0.6, rotate: 270 }, { type: "wardrobe", x: 2.65, y: 2.05, rotate: 90 }]),
           room("Bedroom 3", "bedroom", 6.4, 0, 3.0, 3.2, [{ type: "bed_single", x: 2.0, y: 0.6, rotate: 90 }, { type: "wardrobe", x: 0.35, y: 2.05, rotate: 90 }]),
           room("Bedroom hallway", "corridor", 0, 3.2, 9.4, 1.0),
-          room("Living & dining", "living", 9.4, 0, 5.7, 6.0, [{ type: "tv_console", x: 2.85, y: 0.3 }, { type: "dining_table", x: 1.25, y: 2.4, rotate: 90 }, { type: "sofa", x: 3.75, y: 4.8 }, { type: "coffee_table", x: 3.75, y: 3.55 }]),
+          room("Living & dining", "living", 9.4, 0, 5.7, 6.0, [{ type: "tv_console", x: 2.85, y: 0.3 }, { type: "dining_table", x: 1.25, y: 2.4, rotate: 90 }, { type: "sofa", x: 3.75, y: 4.8, rotate: 180 }, { type: "coffee_table", x: 3.75, y: 3.55 }]),
           room("Main bath", "bathroom", 0, 4.2, 2.0, 1.8),
           room("Common bath", "bathroom", 2.0, 4.2, 2.0, 1.8),
-          room("Suggested study", "study", 4.0, 4.2, 2.8, 1.8, [{ type: "desk", x: 0.85, y: 1.45 }, { type: "shelf", x: 2.35, y: 1.55 }]),
+          room("Suggested study", "study", 4.0, 4.2, 2.8, 1.8, [{ type: "desk", x: 0.85, y: 1.45, rotate: 180 }, { type: "shelf", x: 2.35, y: 1.55 }]),
           room("Kitchen", "kitchen", 6.8, 4.2, 2.6, 3.0, [{ type: "counter", at: "right", rotate: 90 }, { type: "sink", x: 2.3, y: 2.3, rotate: 90, kind: "fixture" }, { type: "hob", x: 2.3, y: 0.65, rotate: 90, kind: "fixture" }]),
           room("Air-con ledge", "balcony", 0, 6.0, 2.0, 2.0),
           room("Service yard", "utility", 6.8, 7.2, 2.6, 2.0),
@@ -277,7 +277,7 @@ export const TEMPLATES: HomeTemplate[] = [
         name: "Main floor",
         level: 1,
         rooms: [
-          room("Living & dining", "living", 0, 0, 5.0, 4.0, [{ type: "sofa", at: "bottom" }, { type: "dining_table", at: "top" }]),
+          room("Living & dining", "living", 0, 0, 5.0, 4.0, [{ type: "sofa", at: "bottom" }, { type: "dining_table", x: 2.5, y: 1.2 }]),
           room("Balcony", "balcony", 0, 4.0, 5.0, 1.4),
           room("Kitchen", "kitchen", 5.0, 0, 2.2, 2.5, [{ type: "counter", at: "right", rotate: 90 }]),
           room("Bathroom", "bathroom", 5.0, 2.5, 2.2, 1.5),
@@ -298,7 +298,7 @@ export const TEMPLATES: HomeTemplate[] = [
         name: "Main floor",
         level: 1,
         rooms: [
-          room("Living & dining", "living", 0, 0, 5.6, 4.4, [{ type: "sofa", x: 1.5, y: 3.45 }, { type: "dining_table", x: 4.25, y: 2.4, rotate: 90 }, { type: "tv_console", x: 1.5, y: 0.3 }]),
+          room("Living & dining", "living", 0, 0, 5.6, 4.4, [{ type: "sofa", x: 1.5, y: 3.45, rotate: 180 }, { type: "dining_table", x: 4.25, y: 2.4, rotate: 90 }, { type: "tv_console", x: 1.5, y: 0.3 }]),
           room("Balcony", "balcony", 0, 4.4, 5.6, 1.6),
           room("Kitchen", "kitchen", 5.6, 0, 2.6, 2.8, [{ type: "counter", at: "right", rotate: 90 }]),
           room("Entry hall", "corridor", 5.6, 2.8, 2.6, 1.6),
@@ -381,7 +381,7 @@ export const TEMPLATES: HomeTemplate[] = [
         name: "Main floor",
         level: 1,
         rooms: [
-          room("Living & dining", "living", 0, 0, 6.2, 4.6, [{ type: "sofa", at: "bottom" }, { type: "dining_table", at: "top" }]),
+          room("Living & dining", "living", 0, 0, 6.2, 4.6, [{ type: "sofa", at: "bottom" }, { type: "dining_table", x: 2.5, y: 1.2 }]),
           room("Balcony", "balcony", 0, 4.6, 6.2, 1.6),
           room("Kitchen", "kitchen", 6.2, 0, 2.8, 3.0, [{ type: "counter", at: "right", rotate: 90 }]),
           room("Utility", "utility", 6.2, 3.0, 1.6, 1.6),
@@ -458,15 +458,16 @@ export function suggestedTemplate(propertyType: string, hdbFlatType?: string | n
 }
 
 function placeFurniture(r: TemplateRoom, f: TemplateFurniture): PlanObject | null {
-  const spec = furnitureSpec(f.type);
-  if (!spec) return null;
+  const standard = furnitureSpec(f.type);
+  if (!standard) return null;
+  const spec = { ...standard, w: f.width === undefined ? standard.w : Math.round(f.width * M) };
   const rotation = f.rotate ?? (f.type === "sofa" && f.at === "bottom" ? 180 : 0);
   const rotated = rotation % 180 !== 0;
   // Visual footprint after rotation
   const fw = rotated ? spec.h : spec.w;
   const fh = rotated ? spec.w : spec.h;
   if (fw > r.w - 20 || fh > r.h - 20) return null;
-  const inset = 25;
+  const inset = 10;
   let cx = r.x + r.w / 2;
   let cy = r.y + r.h / 2;
   if (f.x !== undefined) cx = r.x + Math.round(f.x * M);

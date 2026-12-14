@@ -1,16 +1,30 @@
 "use client";
 
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { ArrowRight } from "lucide-react";
 import { PlanPreview } from "@/features/home/plan-preview";
 import { getTemplate, instantiateFloor, type TemplateKey } from "@/features/home/templates";
-import { createOwnGuestHome, GUEST_KEYS } from "./data";
+import { createOwnGuestHome, GUEST_KEYS, isGuestHome } from "./data";
 import { STARTER_CHOICES } from "./starter-choices";
 
 export function HomeStarter() {
   const router = useRouter();
   const [opening, setOpening] = React.useState<TemplateKey | null>(null);
+
+  const [hasSavedHome, setHasSavedHome] = React.useState(false);
+  const [replacement, setReplacement] = React.useState<TemplateKey | null>(null);
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(GUEST_KEYS.own) ?? "null");
+      // Browser-only saved state is read after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHasSavedHome(isGuestHome(saved));
+    } catch {}
+  }, []);
 
   const openTemplate = (templateKey: TemplateKey) => {
     setOpening(templateKey);
@@ -32,6 +46,7 @@ export function HomeStarter() {
         <p className="hidden text-xs text-fg-subtle sm:block">No sign-in · Saved in this browser</p>
       </div>
 
+      {hasSavedHome && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4"><p className="text-sm text-fg-muted">Your saved home and arrangements are here.</p><Button asChild size="sm"><Link href="/home?guest=own&edit=1">Continue my home</Link></Button></div>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {STARTER_CHOICES.map((choice) => {
           const template = getTemplate(choice.key)!;
@@ -41,7 +56,7 @@ export function HomeStarter() {
             <button
               key={choice.key}
               type="button"
-              onClick={() => openTemplate(choice.key)}
+              onClick={() => hasSavedHome ? setReplacement(choice.key) : openTemplate(choice.key)}
               disabled={opening !== null}
               aria-label={`Open ${choice.label}`}
               className="group overflow-hidden rounded-xl border border-line bg-surface text-left shadow-xs transition hover:-translate-y-0.5 hover:border-line-strong hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
@@ -66,6 +81,7 @@ export function HomeStarter() {
         })}
       </div>
       <p className="mt-4 text-xs text-fg-subtle sm:hidden">No sign-in · Saved in this browser</p>
+      <ConfirmDialog open={replacement !== null} onOpenChange={(open) => { if (!open) setReplacement(null); }} title="Start a new home?" description="This replaces your current saved home and its arrangements. You can cancel to continue editing your saved home." confirmLabel="Start new home" onConfirm={() => { if (replacement) openTemplate(replacement); }} />
     </section>
   );
 }

@@ -16,6 +16,8 @@ import type { CanvasHandle, DraftSettings, Layers, MarkerInfo, Selection, Tool }
 import { AddPanel, LayersPanel, PanelSection } from "@/features/home/edit-panels";
 import { historyReducer, initHistory } from "@/features/home/editor-store";
 import { boundsOf, docBounds, furnitureSpec, moveRoom, moveWallBoundary, newId, placeAtCentre, roomPolygon, scaleFloorProportionally, type FloorDoc, type PlanObject, type RoomType } from "@/features/home/model";
+import { PlanPreview } from "@/features/home/plan-preview";
+import { duplicateArrangement, homeArrangements, saveArrangement, switchArrangement } from "./arrangements";
 import { getTemplate } from "@/features/home/templates";
 import { GuestApplianceDetails } from "./appliance-details";
 import { addGuestAsset, createSampleGuestHome, GUEST_KEYS, isGuestHome, type GuestHome } from "./data";
@@ -54,7 +56,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const [home, setHome] = React.useState(initialHome);
   const [history, dispatch] = React.useReducer(historyReducer, initialHome.doc, initHistory);
   const [mode, setMode] = React.useState<"view" | "edit">(initialEdit ? "edit" : "view");
-  const [view, setView] = React.useState<"plan" | "3d">("plan");
+  const [view, setView] = React.useState<"plan" | "3d" | "compare">("plan");
   const [tool, setTool] = React.useState<Tool>("select");
   const [selection, setSelection] = React.useState<Selection>(null);
   const [drawerAsset, setDrawerAsset] = React.useState<string | null>(null);
@@ -63,12 +65,17 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const [savedAt, setSavedAt] = React.useState("Saved in this browser.");
   const [resetOpen, setResetOpen] = React.useState(false);
   const [canvasHeight, setCanvasHeight] = React.useState(620);
+  const [showFloorTools, setShowFloorTools] = React.useState(false);
   const [showDimensionControls, setShowDimensionControls] = React.useState(false);
+  const [showClearances, setShowClearances] = React.useState(false);
   const [showMeasurements, setShowMeasurements] = React.useState(false);
   const [dimensionBasis, setDimensionBasis] = React.useState<"width" | "depth">("width");
   const [dimensionMetres, setDimensionMetres] = React.useState("");
   const canvasRef = React.useRef<CanvasHandle>(null);
   const doc = history.present;
+  const arrangements = homeArrangements({ ...home, doc });
+  const activeArrangement = home.activeArrangementId ?? arrangements[0].id;
+  const selectedFurniture = selection?.kind === "object" ? doc.objects.find((object) => object.id === selection.id && object.kind === "furniture") : undefined;
   const flatBounds = React.useMemo(() => boundsOf(doc.rooms) ?? { x: 0, y: 0, width: 0, height: 0 }, [doc.rooms]);
   const floorAreaM2 = React.useMemo(() => doc.rooms.reduce((sum, room) => sum + polygonArea(roomPolygon(room)), 0) / 10000, [doc.rooms]);
   const template = getTemplate(home.templateKey);
@@ -99,16 +106,13 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
 
   React.useEffect(() => {
     if (!hydrated) return;
-    const timer = window.setTimeout(() => {
-      const next = { ...home, doc, updatedAt: new Date().toISOString() };
-      try {
-        localStorage.setItem(GUEST_KEYS[next.kind], JSON.stringify(next));
-        setSavedAt("Saved in this browser.");
-      } catch {
-        setSavedAt("Could not save in this browser.");
-      }
-    }, 120);
-    return () => window.clearTimeout(timer);
+    const next = saveArrangement(home, doc);
+    try {
+      localStorage.setItem(GUEST_KEYS[next.kind], JSON.stringify(next));
+      setSavedAt("Saved in this browser.");
+    } catch {
+      setSavedAt("Could not save in this browser.");
+    }
   }, [doc, home, hydrated]);
 
   const markers = React.useMemo(() => Object.fromEntries(home.assets.map((a) => [a.id, {
@@ -197,6 +201,26 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
     if (object) setSelection({ kind: "object", id: object.id });
   };
 
+  const changeArrangement = (id?: string) => {
+    const next = id ? switchArrangement(home, doc, id) : duplicateArrangement(home, doc);
+    setHome(next);
+    dispatch({ type: "reset", doc: next.doc });
+    setSelection(null);
+    setDrawerAsset(null);
+    setView("plan");
+    setMode("edit");
+    try { localStorage.setItem(GUEST_KEYS[next.kind], JSON.stringify(next)); } catch { setSavedAt("Could not save in this browser."); }
+  };
+
+  const exportPlan = () => {
+    const image = canvasRef.current?.exportPng();
+    if (!image) return;
+    const link = document.createElement("a");
+    link.href = image;
+    link.download = `habitat-${arrangements.find((option) => option.id === activeArrangement)?.name.replaceAll(" ", "-").toLowerCase() ?? "plan"}.png`;
+    link.click();
+  };
+
   const resetSample = () => {
     const fresh = createSampleGuestHome();
     setHome(fresh);
@@ -204,6 +228,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
     setSelection(null);
     setDrawerAsset(null);
     setMode("view");
+    setView("plan");
     try { localStorage.setItem(GUEST_KEYS.sample, JSON.stringify(fresh)); } catch {}
     setResetOpen(false);
   };
@@ -231,15 +256,25 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
         {home.kind === "sample" ? <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)}><RotateCcw aria-hidden /> Reset sample</Button> : <Button asChild variant="ghost" size="sm"><Link href="/"><House aria-hidden /> New home</Link></Button>}
       </header>
 
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 sm:px-6" aria-label="Saved arrangements">
+        <span className="mr-1 text-sm text-fg-muted">Try a different setup</span>
+        {arrangements.map((option) => <Button key={option.id} size="sm" variant={activeArrangement === option.id ? "primary" : "secondary"} aria-pressed={activeArrangement === option.id} onClick={() => changeArrangement(option.id)}>{option.name}</Button>)}
+        {arrangements.length < 2 && <Button size="sm" variant="secondary" onClick={() => changeArrangement()} disabled={!hydrated}>Copy to Option B</Button>}
+        {arrangements.length > 1 && <Button size="sm" variant="secondary" aria-pressed={view === "compare"} onClick={() => { setView(view === "compare" ? "plan" : "compare"); setMode("view"); }}>Compare arrangements</Button>}
+        <Button size="sm" variant="ghost" onClick={exportPlan} disabled={view !== "plan"} className="sm:ml-auto">Download plan</Button>
+      </div>
+
       {mode === "edit" && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2" aria-label="Plan tools">
-          {TOOLS.map((item) => <button key={item.tool} type="button" onClick={() => setTool(item.tool)} aria-pressed={tool === item.tool} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm [&_svg]:size-4", tool === item.tool ? "bg-accent text-white" : "text-fg-muted hover:bg-surface-muted hover:text-fg")}>{item.icon}{item.label}</button>)}
+          {TOOLS.filter((item) => showFloorTools || item.tool === "select" || item.tool === "pan").map((item) => <button key={item.tool} type="button" onClick={() => setTool(item.tool)} aria-pressed={tool === item.tool} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm [&_svg]:size-4", tool === item.tool ? "bg-accent text-white" : "text-fg-muted hover:bg-surface-muted hover:text-fg")}>{item.icon}{item.label}</button>)}
+          <button type="button" aria-pressed={showFloorTools} onClick={() => { setShowFloorTools((value) => !value); setTool("select"); }} className="flex h-9 shrink-0 items-center rounded-md px-3 text-sm text-fg-muted hover:bg-surface-muted">Adjust floor plan</button>
           <span className="mx-2 h-5 w-px shrink-0 bg-line" />
           <button type="button" onClick={() => dispatch({ type: "undo" })} disabled={!history.past.length} className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-fg-muted hover:bg-surface-muted disabled:opacity-30" aria-label="Undo"><Undo2 className="size-4" /> Undo</button>
           <button type="button" onClick={() => dispatch({ type: "redo" })} disabled={!history.future.length} className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-fg-muted hover:bg-surface-muted disabled:opacity-30" aria-label="Redo"><Redo2 className="size-4" /> Redo</button>
           <span className="mx-2 h-5 w-px shrink-0 bg-line" />
           <button type="button" onClick={() => setShowDimensionControls((value) => !value)} aria-pressed={showDimensionControls} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm", showDimensionControls ? "bg-accent-soft text-accent-soft-fg" : "text-fg-muted hover:bg-surface-muted")}><Ruler className="size-4" /> Adjust dimensions</button>
           <button type="button" onClick={() => setShowMeasurements((value) => !value)} aria-pressed={showMeasurements} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm", showMeasurements ? "bg-accent-soft text-accent-soft-fg" : "text-fg-muted hover:bg-surface-muted")}><ScanLine className="size-4" /> Show measurements</button>
+          <button type="button" onClick={() => setShowClearances((value) => !value)} aria-pressed={showClearances} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm", showClearances ? "bg-accent-soft text-accent-soft-fg" : "text-fg-muted hover:bg-surface-muted")}>Show access space</button>
           <span className="ml-auto hidden text-xs text-fg-subtle lg:block">Household shelter walls stay fixed</span>
         </div>
       )}
@@ -271,12 +306,18 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
         )}
 
         <main className="relative min-w-0 flex-1 bg-[var(--plan-bg)]" aria-label="Floor plan editor">
-          {view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} onDeleteSelection={removeSelection} onKeyDown={(event) => {
+          {view === "compare" ? <div className="grid gap-4 p-4 lg:grid-cols-2">
+            {arrangements.map((option) => <section key={option.id} className="rounded-xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">{option.name}</h2><Button size="sm" variant="secondary" onClick={() => changeArrangement(option.id)}>Edit {option.name}</Button></div><PlanPreview rooms={option.doc.rooms} objects={option.doc.objects} geometry={option.doc.geometry} labels title={option.name} className="aspect-[4/3] w-full" /></section>)}
+          </div> : view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} showClearances={showClearances} onDeleteSelection={removeSelection} onKeyDown={(event) => {
             if ((event.key === "Delete" || event.key === "Backspace") && selection?.kind === "object") { event.preventDefault(); removeSelection(); }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); dispatch({ type: event.shiftKey ? "redo" : "undo" }); }
           }} />}
+          {mode === "edit" && selectedFurniture && <div className="absolute left-1/2 top-3 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-line bg-surface p-2 shadow-sm" aria-label="Selected furniture actions">
+            <span className="px-2 text-sm">{selectedFurniture.label} · {Math.round(selectedFurniture.width)} × {Math.round(selectedFurniture.height)} cm</span>
+            <Button size="sm" variant="secondary" onClick={rotateSelection}>Rotate piece</Button><Button size="sm" variant="secondary" onClick={duplicateSelection}>Copy piece</Button><Button size="sm" variant="danger-ghost" onClick={removeSelection}>Remove piece</Button>
+          </div>}
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between gap-3">
-            <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{view === "3d" ? "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
+            <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{view === "compare" ? "Choose an option to keep exploring. Each arrangement is saved separately." : showClearances && mode === "edit" ? "Dashed areas show suggested space to use wardrobes and pull out dining chairs. Adjust freely." : view === "3d" ? "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
             <p className="rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-subtle shadow-sm">{savedAt}</p>
           </div>
         </main>
