@@ -161,7 +161,7 @@ export const TEMPLATES: HomeTemplate[] = [
           room("Main bedroom", "bedroom", 0, 0, 3.2, 3.0, [{ type: "bed_double", x: 1.02, y: 0.8, rotate: 270 }, { type: "wardrobe", x: 2.85, y: 1.9, rotate: 90 }]),
           room("Bedroom 2", "bedroom", 3.2, 0, 3.0, 3.0, [{ type: "bed_single", x: 1.0, y: 0.65, rotate: 270 }, { type: "wardrobe", x: 2.65, y: 1.9, rotate: 90 }]),
           room("Hallway", "corridor", 0, 3.0, 6.2, 1.0),
-          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [{ type: "sofa", x: 2.5, y: 3.35, rotate: 180 }, { type: "dining_table", x: 1.15, y: 1.6, rotate: 90 }, { type: "tv_console", x: 2.7, y: 0.3 }]),
+          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [{ type: "sofa", x: 2.5, y: 3.35, rotate: 180 }, { type: "dining_table", x: 1.15, y: 1.6, rotate: 90 }, { type: "tv_console", x: 2.5, y: 0.3 }, { type: "coffee_table", x: 2.7, y: 2.48 }]),
           room("Main bath", "bathroom", 0, 4.0, 1.8, 2.1),
           room("Common bath", "bathroom", 1.8, 4.0, 1.8, 2.1),
           room("Dry kitchen", "dining", 3.6, 4.0, 2.0, 1.8),
