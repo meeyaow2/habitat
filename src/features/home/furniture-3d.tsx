@@ -4,8 +4,8 @@ import * as React from "react";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { PlanObject } from "./model";
 
-const WOOD = "#b78e69";
-const FABRIC = "#80978c";
+const WOOD = "#b69872";
+const FABRIC = "#c2b8a5";
 const WHITE = "#f5f2eb";
 
 function Part({ size, at, colour = WOOD, soft = false }: { size: [number, number, number]; at: [number, number, number]; colour?: string; soft?: boolean }) {
@@ -26,7 +26,8 @@ export function Furniture3D({ object }: { object: PlanObject }) {
       <Part size={[w, 0.22, d]} at={[0, 0.22, 0]} />
       <Part size={[w * 0.96, 0.18, d * 0.97]} at={[0, 0.42, 0]} colour={WHITE} soft />
       <Part size={[w, 0.88, 0.07]} at={[0, 0.44, -d / 2 + 0.035]} />
-      <Part size={[w * 0.96, 0.035, d * 0.64]} at={[0, 0.525, d * 0.15]} colour="#b5c5ba" soft />
+      <Part size={[w * 0.96, 0.035, d * 0.64]} at={[0, 0.525, d * 0.15]} colour="#ded8ca" soft />
+      <Part size={[w * 0.95, 0.04, d * 0.23]} at={[0, 0.555, d * 0.34]} colour="#84796a" soft />
       {Array.from({ length: pillows }, (_, i) => <Part key={i} size={[w * 0.78 / pillows, 0.1, d * 0.17]} at={[(i - (pillows - 1) / 2) * w / pillows, 0.55, -d * 0.33]} colour={WHITE} soft />)}
     </>;
   } else if (type === "sofa" || type === "armchair") {
@@ -37,11 +38,17 @@ export function Furniture3D({ object }: { object: PlanObject }) {
       <Part size={[w, 0.65, d * 0.18]} at={[0, 0.58, -d * 0.41]} colour={FABRIC} soft />
       {[-1, 1].map((side) => <Part key={side} size={[w * 0.08, 0.48, d]} at={[side * w * 0.46, 0.46, 0]} colour={FABRIC} soft />)}
       {Array.from({ length: seats }, (_, i) => <Part key={i} size={[w * 0.8 / seats - 0.025, 0.14, d * 0.73]} at={[(i - (seats - 1) / 2) * w * 0.8 / seats, 0.44, d * 0.07]} colour="#a3b4a8" soft />)}
+      {Array.from({ length: seats }, (_, i) => (
+        <Part key={`back-${i}`} size={[w * 0.79 / seats, 0.3, d * 0.16]} at={[(i - (seats - 1) / 2) * w * 0.8 / seats, 0.67, -d * 0.26]} colour="#d8cdb9" soft />
+      ))}
+      {type === "sofa" && <group position={[-w * 0.29, 0.63, 0]} rotation={[0.24, 0.25, -0.2]}>
+        <Part size={[w * 0.15, 0.25, d * 0.15]} at={[0, 0, 0]} colour="#838d76" soft />
+      </group>}
     </>;
   } else if (type === "dining_table" || type === "desk" || type === "coffee_table") {
     const h = type === "coffee_table" ? 0.4 : 0.75;
     parts = <>
-      <Part size={[w, 0.06, d]} at={[0, h, 0]} />
+      <Part size={[w, 0.06, d]} at={[0, h, 0]} colour="#c9ab81" soft />
       {[-1, 1].flatMap((x) => [-1, 1].map((z) => <Part key={`${x}-${z}`} size={[0.045, h - 0.03, 0.045]} at={[x * w * 0.4, h / 2, z * d * 0.37]} colour="#655a4f" />))}
     </>;
   } else if (type === "dining_chair") {
@@ -62,9 +69,9 @@ export function Furniture3D({ object }: { object: PlanObject }) {
     const h = type === "wardrobe" ? 2.1 : type === "counter" ? 0.9 : 0.55;
     const doors = Math.max(2, Math.round(w / 0.6));
     parts = <>
-      <Part size={[w, h, d]} at={[0, h / 2, 0]} colour={type === "counter" ? "#d4d9d2" : WOOD} />
+      <Part size={[w, h, d - 0.024]} at={[0, h / 2, -0.012]} colour={type === "counter" ? "#c1bbae" : WOOD} />
       {Array.from({ length: doors }, (_, i) => <group key={i}>
-        <Part size={[w / doors - 0.012, h - 0.06, 0.025]} at={[(i - (doors - 1) / 2) * w / doors, h / 2, d / 2 - 0.013]} colour={WHITE} />
+        <Part size={[w / doors - 0.012, h - 0.06, 0.025]} at={[(i - (doors - 1) / 2) * w / doors, h / 2, d / 2 - 0.013]} colour={type === "wardrobe" ? "#d5bc98" : WHITE} />
         <Part size={[0.018, Math.min(0.22, h * 0.25), 0.018]} at={[(i - (doors - 1) / 2) * w / doors + w / doors * 0.32, h * 0.5, d / 2]} colour="#7e776c" />
       </group>)}
       {type === "counter" && <Part size={[w + 0.02, 0.04, d + 0.02]} at={[0, h, 0]} colour="#ede6db" />}

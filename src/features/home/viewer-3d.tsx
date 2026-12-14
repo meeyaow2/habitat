@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, perp, pointInPolygon, polygonArea, polygonCentroid, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
-import { boundsOf, centre, newId, objectBounds, roomPolygon, type FloorDoc, type PlanObject } from "./model";
+import { boundsOf, centre, newId, docBounds, objectBounds, roomAt, roomPolygon, type FloorDoc, type PlanObject } from "./model";
 import { Furniture3D } from "./furniture-3d";
 import { PLAN } from "./palette";
 import { floorTexture } from "./dollhouse-surfaces";
@@ -21,27 +21,68 @@ type Pin = { name: string; tone: "neutral" | "warning" | "danger" };
 const m = (cm: number) => cm / 100;
 const WALL_COLOUR = "#ece9e2";
 
-function Controls({ target, position }: { target: [number, number, number]; position: [number, number, number] }) {
+type SceneBounds = { width: number; depth: number; height: number };
+
+function Controls({ target, direction, bounds }: {
+  target: THREE.Vector3;
+  direction: THREE.Vector3;
+  bounds: SceneBounds;
+}) {
   const { camera, gl, size } = useThree();
-  const aspect = Math.min(size.width / Math.max(1, size.height), 1);
-  React.useEffect(() => {
-    const offset = new THREE.Vector3(...position).sub(new THREE.Vector3(...target));
-    camera.position.set(...target).addScaledVector(offset, 1 / Math.max(0.2, aspect));
-    ref.current?.update();
-  }, [aspect, camera, position, target]);
-  const ref = React.useRef<OrbitControls | null>(null);
-  React.useEffect(() => {
-    const c = new OrbitControls(camera, gl.domElement);
-    c.target.set(...target);
-    c.enableDamping = true;
-    c.maxPolarAngle = Math.PI / 2.05;
-    c.minDistance = 1.5;
-    c.maxDistance = Math.max(80, Math.hypot(...position.map((coordinate, index) => coordinate - target[index])) * 5);
-    ref.current = c;
-    return () => c.dispose();
-  }, [camera, gl, position, target]);
-  useFrame(() => ref.current?.update());
+  const controls = React.useRef<OrbitControls | null>(null);
+  React.useLayoutEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const basis = new THREE.PerspectiveCamera();
+    basis.position.copy(direction);
+    basis.lookAt(0, 0, 0);
+    basis.updateMatrixWorld();
+    const vertical = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const horizontal = vertical * size.width / Math.max(size.height, 1);
+    let distance = 2;
+    for (const x of [-bounds.width / 2, bounds.width / 2]) {
+      for (const z of [-bounds.depth / 2, bounds.depth / 2]) {
+        for (const y of [-0.24, bounds.height]) {
+          const corner = new THREE.Vector3(x, y - target.y, z).applyMatrix4(basis.matrixWorldInverse);
+          const frame = Math.max(Math.abs(corner.x) / Math.max(horizontal, 0.05), Math.abs(corner.y) / vertical);
+          distance = Math.max(distance, corner.z + 1 + frame * 1.19);
+        }
+      }
+    }
+    camera.position.copy(target).addScaledVector(direction, distance);
+    camera.far = Math.max(300, distance * 8);
+    camera.updateProjectionMatrix();
+    camera.lookAt(target);
+    const orbit = new OrbitControls(camera, gl.domElement);
+    orbit.target.copy(target);
+    orbit.enableDamping = true;
+    orbit.maxPolarAngle = Math.PI / 2.24;
+    orbit.minDistance = 1.5;
+    orbit.maxDistance = Math.max(80, distance * 5);
+    orbit.update();
+    controls.current = orbit;
+    return () => {
+      controls.current = null;
+      orbit.dispose();
+    };
+  }, [bounds, camera, direction, gl, size.width, size.height, target]);
+  useFrame(() => controls.current?.update(), -2);
   return null;
+}
+
+function ExteriorCut({ mid, outward, children }: {
+  mid: Pt;
+  outward: Pt | null;
+  children: [React.ReactNode, React.ReactNode];
+}) {
+  const low = React.useRef<THREE.Group>(null);
+  const high = React.useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    if (!outward || !low.current || !high.current) return;
+    const facing = (camera.position.x - m(mid.x)) * outward.x + (camera.position.z - m(mid.y)) * outward.y;
+    low.current.visible = facing > 0.1;
+    high.current.visible = !low.current.visible;
+  }, -1);
+  return <><group ref={low} visible={false}>{children[0]}</group><group ref={high}>{children[1]}</group></>;
 }
 
 /** A box spanning wall distance [t0, t1] and height [y0, y1]. */
@@ -61,11 +102,11 @@ function WallPiece({ w, t0, t1, y0, y1, colour = WALL_COLOUR, opacity = 1 }: { w
 function RoomFloor({ pts, texture }: { pts: Pt[]; texture: THREE.Texture | null }) {
   const geometry = React.useMemo(() => {
     const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(m(p.x), -m(p.y))));
-    return new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
   }, [pts]);
   React.useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.095, 0]} receiveShadow>
+    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.215, 0]} receiveShadow>
       <meshStandardMaterial attach="material-0" map={texture} color={texture ? "#ffffff" : "#dec9a8"} roughness={0.9} />
       <meshStandardMaterial attach="material-1" color="#978c7e" roughness={0.9} />
     </mesh>
@@ -119,28 +160,28 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
   );
   const openings = doc.geometry.walls.length ? doc.geometry.openings : [];
 
-  const all = [...walls.flatMap((w) => [w.a, w.b]), ...doc.rooms.flatMap((r) => roomPolygon(r))];
-  const b = boundsOf(all.map((p) => ({ x: p.x, y: p.y, width: 0, height: 0 }))) ?? { x: 0, y: 0, width: 800, height: 600 };
+  const floorBounds = docBounds(doc);
+  const points = walls.flatMap((wall) => [wall.a, wall.b]);
+  if (floorBounds) points.push(
+    { x: floorBounds.x, y: floorBounds.y },
+    { x: floorBounds.x + floorBounds.width, y: floorBounds.y + floorBounds.height },
+  );
+  const b = boundsOf(points.map((p) => ({ x: p.x, y: p.y, width: 0, height: 0 }))) ?? { x: 0, y: 0, width: 800, height: 600 };
   const cx = m(b.x + b.width / 2), cz = m(b.y + b.height / 2);
   const span = Math.max(m(b.width), m(b.height), 4);
-  const target = React.useMemo<[number, number, number]>(() => [cx, 0.7, cz], [cx, cz]);
-  // Frame the whole plan from above at an angle, never closer than ~9 m.
-  const distance = Math.max(span * 1.32, 7);
-  const camPos = React.useMemo<[number, number, number]>(() => angle === "overhead"
-    ? [cx, distance * 1.28, cz + 0.01]
-    : [cx + distance * 0.27, distance * 0.91, cz + distance * 0.65], [angle, cx, cz, distance]);
+  const target = React.useMemo(() => new THREE.Vector3(cx, 0.85, cz), [cx, cz]);
+  const direction = React.useMemo(() => angle === "overhead"
+    ? new THREE.Vector3(0, 1, 0.001).normalize()
+    : new THREE.Vector3(0.47, 0.83, 0.75).normalize(), [angle]);
+  const bounds = React.useMemo(() => ({ width: m(b.width) + 0.4, depth: m(b.height) + 0.4, height: m(wallHeight) }), [b.width, b.height, wallHeight]);
 
-  function heightFor(wall: Wall) {
-    if (cut === "full") return wallHeight;
-    if (angle === "overhead") return Math.min(wallHeight, 85);
+  function wallOutward(wall: Wall) {
     const mid = lerp(wall.a, wall.b, 0.5);
     const normal = perp(wallDir(wall));
     const sample = wall.thickness / 2 + 3;
-    // Only exterior walls on the near side get a low cut.
     const inside = (side: number) => roomPolygons.some((polygon) => pointInPolygon(add(mid, mul(normal, side * sample)), polygon));
-    const cameraSide = normal.x * 0.27 + normal.y * 0.65 >= 0 ? 1 : -1;
-    if (!inside(cameraSide) && inside(-cameraSide)) return Math.min(wallHeight, 105);
-    return Math.min(wallHeight, 215);
+    const positive = inside(1), negative = inside(-1);
+    return positive === negative ? null : mul(normal, positive ? -1 : 1);
   }
   const [viewKey, setViewKey] = React.useState(0);
   const lightTarget = React.useMemo(() => {
@@ -151,17 +192,17 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
 
   return (
     <div className="relative size-full bg-[var(--plan-bg)]">
-      <Canvas key={`${viewKey}-${angle}`} shadows dpr={[1, 1.5]} camera={{ position: camPos, fov: 40, near: 0.1, far: 300 }} onPointerMissed={() => setSelectedId(null)} onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFSoftShadowMap; }} aria-label="3D view of the drawing">
-        <color attach="background" args={[PLAN.bg]} />
-        <hemisphereLight args={["#fffaf1", "#b2a394", 1.25]} />
+      <Canvas key={`${viewKey}-${angle}`} shadows dpr={[1, 1.5]} camera={{ fov: 39, near: 0.05, far: 300 }} onPointerMissed={() => setSelectedId(null)} onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFShadowMap; }} aria-label="3D view of the drawing">
+        <color attach="background" args={["#dedbd3"]} />
+        <hemisphereLight args={["#fff8ee", "#877e73", 0.85]} />
         <primitive object={lightTarget} />
-        <directionalLight target={lightTarget} position={[cx + 8, 16, cz + 6]} intensity={2.2} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={100} shadow-normalBias={0.025} shadow-bias={-0.0001} />
-        <Controls target={target} position={camPos} />
+        <directionalLight target={lightTarget} position={[cx - 7, 13, cz + 7]} intensity={2.6} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={100} shadow-normalBias={0.014} shadow-radius={3} shadow-bias={-0.0001} />
+        <Controls target={target} direction={direction} bounds={bounds} />
         {showLabels && <RoomLabels anchors={roomAnchors} labels={labels} />}
 
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.12, cz]} receiveShadow>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.235, cz]} receiveShadow>
           <planeGeometry args={[span * 4, span * 4]} />
-          <meshStandardMaterial color="#efece5" />
+          <meshStandardMaterial color="#dedbd3" />
         </mesh>
 
         {doc.rooms.map((room, index) => (
@@ -169,8 +210,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         ))}
 
         {walls.map((w) => {
-          const H = heightFor(w);
-          return <group key={w.id}>
+          const renderWall = (H: number) => <group>
             {wallSegments(w, openings).map(([t0, t1], i) => (
               <group key={i}>
                 <WallPiece w={w} t0={t0} t1={t1} y0={0} y1={H - 2} />
@@ -202,6 +242,11 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
               return <WallPiece key={o.id} w={w} t0={t0} t1={t1} y0={Math.min(o.height, H)} y1={H} />;
             })}
           </group>;
+          const outward = cut === "cutaway" && angle !== "overhead" ? wallOutward(w) : null;
+          const height = cut === "full" ? wallHeight : Math.min(wallHeight, angle === "overhead" ? 70 : outward ? 235 : 155);
+          return outward
+            ? <ExteriorCut key={w.id} mid={lerp(w.a, w.b, 0.5)} outward={outward}>{renderWall(Math.min(wallHeight, 46))}{renderWall(height)}</ExteriorCut>
+            : <group key={w.id}>{renderWall(height)}</group>;
         })}
 
         {/* Door leaves (open 90°) and sliding panels, from the same symbol as the plan */}
@@ -209,7 +254,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
           const w = walls.find((x) => x.id === o.wallId);
           if (!w) return null;
           const sym = doorSymbol(w, o);
-          const h = Math.min(o.height, heightFor(w));
+          const h = Math.min(o.height, cut === "full" ? wallHeight : Math.min(wallHeight, angle === "overhead" ? 70 : 190));
           const slab = (a: Pt, b: Pt, depth: number, key: string) => {
             const mid = lerp(a, b, 0.5);
             return (
@@ -225,6 +270,20 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
               {sym.panels.filter((pn) => !pn.hidden).map((pn, i) => slab(lerp(pn.pts[0], pn.pts[3], 0.5), lerp(pn.pts[1], pn.pts[2], 0.5), Math.max(0.02, m(dist(pn.pts[0], pn.pts[3]))), `p${i}`))}
             </group>
           );
+        })}
+
+        {doc.objects.filter((object) => object.furnitureType === "coffee_table").map((table) => {
+          const center = centre(objectBounds(table));
+          const room = roomAt(doc.rooms, center);
+          if (!room || room.roomType !== "living") return null;
+          const polygon = roomPolygon(room);
+          const halfWidth = Math.min(105, table.width / 2 + 45);
+          const halfDepth = Math.min(85, table.height / 2 + 40);
+          if (![-1, 1].every((x) => [-1, 1].every((y) => pointInPolygon({ x: center.x + x * halfWidth, y: center.y + y * halfDepth }, polygon)))) return null;
+          return <mesh key={table.id} position={[m(center.x), 0.015, m(center.y)]} receiveShadow raycast={() => {}}>
+            <boxGeometry args={[m(halfWidth * 2), 0.014, m(halfDepth * 2)]} />
+            <meshStandardMaterial color="#8f8373" roughness={1} />
+          </mesh>;
         })}
 
         {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <group key={o.id} onClick={(event) => { event.stopPropagation(); setSelectedId(o.id); }}>
