@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { CadProperties } from "@/features/home/cad-panels";
 import { polygonArea, rectPolygon, wallsFromPolygons } from "@/features/home/cad";
 import type { CanvasHandle, DraftSettings, Layers, MarkerInfo, Selection, Tool } from "@/features/home/canvas";
@@ -65,6 +66,8 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const [savedAt, setSavedAt] = React.useState("Saved in this browser.");
   const [resetOpen, setResetOpen] = React.useState(false);
   const [canvasHeight, setCanvasHeight] = React.useState(620);
+  const [mobileControlsOpen, setMobileControlsOpen] = React.useState(false);
+  const planContainerRef = React.useRef<HTMLElement>(null);
   const [showFloorTools, setShowFloorTools] = React.useState(false);
   const [showDimensionControls, setShowDimensionControls] = React.useState(false);
   const [showClearances, setShowClearances] = React.useState(false);
@@ -98,10 +101,26 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   }, [initialHome.kind]);
 
   React.useEffect(() => {
-    const resize = () => setCanvasHeight(Math.max(500, window.innerHeight - 184));
+    const container = planContainerRef.current;
+    if (!container) return;
+    const resize = () => {
+      const viewport = window.visualViewport?.height ?? window.innerHeight;
+      const top = container.getBoundingClientRect().top + window.scrollY;
+      setCanvasHeight(Math.max(320, viewport - top));
+    };
+    // Header rows wrap as options change; measure their actual height.
+    const observer = new ResizeObserver(resize);
+    for (const sibling of Array.from(container.parentElement?.parentElement?.children ?? [])) {
+      if (sibling !== container.parentElement) observer.observe(sibling);
+    }
     resize();
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    window.visualViewport?.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      window.visualViewport?.removeEventListener("resize", resize);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -114,6 +133,12 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
       setSavedAt("Could not save in this browser.");
     }
   }, [doc, home, hydrated]);
+
+  React.useEffect(() => {
+    if (mobileControlsOpen && window.innerWidth < 768) {
+      document.getElementById("layout-editing-controls")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [mobileControlsOpen]);
 
   const markers = React.useMemo(() => Object.fromEntries(home.assets.map((a) => [a.id, {
     name: a.name, categoryId: a.categoryId, tone: a.warrantyTone === "warning" ? "warning" : "neutral", reason: a.note ?? null,
@@ -213,12 +238,18 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   };
 
   const exportPlan = () => {
-    const image = canvasRef.current?.exportPng();
-    if (!image) return;
-    const link = document.createElement("a");
-    link.href = image;
-    link.download = `habitat-${arrangements.find((option) => option.id === activeArrangement)?.name.replaceAll(" ", "-").toLowerCase() ?? "plan"}.png`;
-    link.click();
+    try {
+      const image = canvasRef.current?.exportPng();
+      if (!image) throw new Error("Plan is not ready");
+      const link = document.createElement("a");
+      link.href = image;
+      link.download = `habitat-${arrangements.find((option) => option.id === activeArrangement)?.name.replaceAll(" ", "-").toLowerCase() ?? "plan"}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch {
+      toast.error("Couldn’t download your plan. Please try again.");
+    }
   };
 
   const resetSample = () => {
@@ -238,7 +269,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
       <header className="flex min-h-16 flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2 sm:px-6">
         <Link href="/" aria-label="Habitat home"><Wordmark /></Link>
         <div className="h-5 w-px bg-line" aria-hidden />
-        <div className="min-w-[9rem] flex-1">
+        <div className="min-w-0 basis-[calc(100%-9rem)] sm:basis-auto sm:flex-1">
           {home.kind === "own" ? (
             <Input
               aria-label="Home name"
@@ -257,7 +288,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 sm:px-6" aria-label="Saved arrangements">
-        <span className="mr-1 text-sm text-fg-muted">Try a different setup</span>
+        <span className="mr-1 basis-full text-sm text-fg-muted sm:basis-auto">Try a different setup</span>
         {arrangements.map((option) => <Button key={option.id} size="sm" variant={activeArrangement === option.id ? "primary" : "secondary"} aria-pressed={activeArrangement === option.id} onClick={() => changeArrangement(option.id)}>{option.name}</Button>)}
         {arrangements.length < 2 && <Button size="sm" variant="secondary" onClick={() => changeArrangement()} disabled={!hydrated}>Copy to Option B</Button>}
         {arrangements.length > 1 && <Button size="sm" variant="secondary" aria-pressed={view === "compare"} onClick={() => { setView(view === "compare" ? "plan" : "compare"); setMode("view"); }}>Compare arrangements</Button>}
@@ -266,6 +297,8 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
 
       {mode === "edit" && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2" aria-label="Plan tools">
+          <button type="button" aria-expanded={mobileControlsOpen} aria-controls="layout-editing-controls" onClick={() => setMobileControlsOpen((open) => !open)} className="flex h-9 shrink-0 items-center rounded-md bg-accent-soft px-3 text-sm text-accent-soft-fg md:hidden">{mobileControlsOpen ? "Hide furniture & sizes" : "Furniture & sizes"}</button>
+          <button type="button" onClick={() => canvasRef.current?.fit()} className="flex h-9 shrink-0 items-center rounded-md px-3 text-sm text-fg-muted hover:bg-surface-muted">Fit plan</button>
           {TOOLS.filter((item) => showFloorTools || item.tool === "select" || item.tool === "pan").map((item) => <button key={item.tool} type="button" onClick={() => setTool(item.tool)} aria-pressed={tool === item.tool} className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm [&_svg]:size-4", tool === item.tool ? "bg-accent text-white" : "text-fg-muted hover:bg-surface-muted hover:text-fg")}>{item.icon}{item.label}</button>)}
           <button type="button" aria-pressed={showFloorTools} onClick={() => { setShowFloorTools((value) => !value); setTool("select"); }} className="flex h-9 shrink-0 items-center rounded-md px-3 text-sm text-fg-muted hover:bg-surface-muted">Adjust floor plan</button>
           <span className="mx-2 h-5 w-px shrink-0 bg-line" />
@@ -281,7 +314,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {mode === "edit" && (
-          <aside className="order-2 max-h-[48dvh] overflow-y-auto border-t border-line bg-surface md:order-none md:max-h-none md:w-[290px] md:shrink-0 md:border-r md:border-t-0" aria-label="Layout editing controls">
+          <aside id="layout-editing-controls" className={cn("order-2 max-h-[60dvh] overflow-y-auto border-t border-line bg-surface md:order-none md:block md:max-h-none md:w-[290px] md:shrink-0 md:border-r md:border-t-0", !mobileControlsOpen && "hidden")} aria-label="Layout editing controls">
             {showDimensionControls && <PanelSection title="Adjust dimensions">
               <div className="flex flex-col gap-3">
                 <p className="text-xs text-fg-muted">Current footprint ≈ {(flatBounds.width / 100).toFixed(2)} m × {(flatBounds.height / 100).toFixed(2)} m · modeled area ≈ {floorAreaM2.toFixed(1)} m².</p>
@@ -305,7 +338,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
           </aside>
         )}
 
-        <main className="relative min-w-0 flex-1 bg-[var(--plan-bg)]" aria-label="Floor plan editor">
+        <main ref={planContainerRef} className="relative min-w-0 flex-1 bg-[var(--plan-bg)]" aria-label="Floor plan editor">
           {view === "compare" ? <div className="grid gap-4 p-4 lg:grid-cols-2">
             {arrangements.map((option) => <section key={option.id} className="rounded-xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">{option.name}</h2><Button size="sm" variant="secondary" onClick={() => changeArrangement(option.id)}>Edit {option.name}</Button></div><PlanPreview rooms={option.doc.rooms} objects={option.doc.objects} geometry={option.doc.geometry} labels title={option.name} className="aspect-[4/3] w-full" /></section>)}
           </div> : view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} showClearances={showClearances} onDeleteSelection={removeSelection} onKeyDown={(event) => {
@@ -318,7 +351,7 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
           </div>}
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between gap-3">
             <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{view === "compare" ? "Choose an option to keep exploring. Each arrangement is saved separately." : showClearances && mode === "edit" ? "Dashed areas show suggested space to use wardrobes and pull out dining chairs. Adjust freely." : view === "3d" ? "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
-            <p className="rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-subtle shadow-sm">{savedAt}</p>
+            <p className="hidden rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-subtle shadow-sm sm:block">{savedAt}</p>
           </div>
         </main>
 
