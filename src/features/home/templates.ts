@@ -44,6 +44,13 @@ function room(name: string, type: RoomType, x: number, y: number, w: number, h: 
 
 const bed = (type = "bed_double"): TemplateFurniture => ({ type, at: "centre" });
 
+/** Shower, WC and vanity for a 1.8 m × 2.1 m bathroom entered from the middle of its top wall. */
+const bathroomFixtures = (): TemplateFurniture[] => [
+  { type: "shower", x: 0.5, y: 1.6, kind: "fixture" },
+  { type: "toilet", x: 1.3, y: 1.7, rotate: 180, kind: "fixture" },
+  { type: "basin", x: 1.53, y: 0.7, rotate: 90, kind: "fixture" },
+];
+
 const HDB_SOURCE = "https://assets.hdb.gov.sg/residential/buying-a-flat/finding-a-flat/sales-brochure/25JULBTO_pdf_selection/bangkit_breeze.pdf";
 const hdbReference = (totalAreaM2: number, internalAreaM2: number): TemplateReference => ({
   title: "HDB Bangkit Breeze sales brochure (Jul 2025)",
@@ -161,11 +168,22 @@ export const TEMPLATES: HomeTemplate[] = [
           room("Main bedroom", "bedroom", 0, 0, 3.2, 3.0, [{ type: "bed_double", x: 1.02, y: 0.8, rotate: 270 }, { type: "wardrobe", x: 2.85, y: 1.9, rotate: 90 }]),
           room("Bedroom 2", "bedroom", 3.2, 0, 3.0, 3.0, [{ type: "bed_single", x: 1.0, y: 0.65, rotate: 270 }, { type: "wardrobe", x: 2.65, y: 1.9, rotate: 90 }]),
           room("Hallway", "corridor", 0, 3.0, 6.2, 1.0),
-          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [{ type: "sofa", x: 2.5, y: 3.35, rotate: 180 }, { type: "dining_table", x: 1.15, y: 1.6, rotate: 90 }, { type: "tv_console", x: 2.5, y: 0.3 }, { type: "coffee_table", x: 2.7, y: 2.48 }]),
-          room("Main bath", "bathroom", 0, 4.0, 1.8, 2.1),
-          room("Common bath", "bathroom", 1.8, 4.0, 1.8, 2.1),
+          // Lounge and dining share the north half; the south band stays clear as the
+          // route from the front door to the bedroom hallway and shelter.
+          room("Living & dining", "living", 6.2, 0, 3.8, 4.2, [
+            { type: "tv_console", width: 1.5, x: 2.85, y: 0.325 },
+            { type: "coffee_table", x: 2.85, y: 1.225 },
+            { type: "sofa", width: 1.7, x: 2.85, y: 2.35, rotate: 180 },
+            { type: "dining_table", x: 1.05, y: 1.1, rotate: 90 },
+            { type: "dining_chair", x: 0.35, y: 0.75, rotate: 270 },
+            { type: "dining_chair", x: 0.35, y: 1.45, rotate: 270 },
+            { type: "dining_chair", x: 1.75, y: 0.75, rotate: 90 },
+            { type: "dining_chair", x: 1.75, y: 1.45, rotate: 90 },
+          ]),
+          room("Main bath", "bathroom", 0, 4.0, 1.8, 2.1, bathroomFixtures()),
+          room("Common bath", "bathroom", 1.8, 4.0, 1.8, 2.1, bathroomFixtures()),
           room("Dry kitchen", "dining", 3.6, 4.0, 2.0, 1.8),
-          room("Kitchen / utility", "kitchen", 3.6, 5.8, 3.0, 3.4, [{ type: "counter", at: "right", rotate: 90 }]),
+          room("Kitchen / utility", "kitchen", 3.6, 5.8, 3.0, 3.4, [{ type: "counter", at: "right", rotate: 90 }, { type: "hob", x: 2.6, y: 2.25, rotate: 90, kind: "fixture" }]),
           room("Household shelter", "household_shelter", 6.6, 4.2, 1.6, 2.4, undefined, true),
           room("Air-con ledge", "balcony", 0, 6.1, 1.5, 2.0),
         ],

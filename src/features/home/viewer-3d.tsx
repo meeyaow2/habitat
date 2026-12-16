@@ -4,9 +4,10 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as React from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, perp, pointInPolygon, polygonArea, polygonCentroid, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
-import { boundsOf, centre, newId, docBounds, objectBounds, roomAt, roomPolygon, type FloorDoc, type PlanObject } from "./model";
+import { boundsOf, centre, newId, docBounds, objectBounds, roomAt, roomPolygon, type FloorDoc, type PlanObject, type Rect } from "./model";
 import { Furniture3D } from "./furniture-3d";
 import { PLAN } from "./palette";
 import { floorTexture } from "./dollhouse-surfaces";
@@ -19,18 +20,41 @@ import { floorTexture } from "./dollhouse-surfaces";
 type Pin = { name: string; tone: "neutral" | "warning" | "danger" };
 
 const m = (cm: number) => cm / 100;
-const WALL_COLOUR = "#ece9e2";
+const WALL_COLOUR = "#f2eee7";
+/** Dark section-cut cap on top of every cut wall, so wall thickness reads like an architectural model. */
+const CAP_COLOUR = "#4d4a45";
+const CAP = 3;
+const SKIRTING_COLOUR = "#ddd4c6";
+const DOOR_COLOUR = "#d3bb98";
+const FRAME_COLOUR = "#6f716c";
+/**
+ * Dollhouse cut heights (cm). Exterior walls nearest the camera drop to a low
+ * kerb, interior walls stop at roughly table-to-shoulder height so they divide
+ * rooms without hiding the furniture behind them, and far exterior walls stay
+ * full height with their windows to give the rooms depth.
+ */
+const CUT = { near: 42, interior: 118, overhead: 70 };
+/** Default opening view: 32° round from the front, 54° above the horizon (steeper on portrait screens). */
+const AZIMUTH = THREE.MathUtils.degToRad(32);
+const ELEVATION = THREE.MathUtils.degToRad(54);
+const ELEVATION_PORTRAIT = THREE.MathUtils.degToRad(63);
 
-type SceneBounds = { width: number; depth: number; height: number };
+/** Plan extent in metres; `nearHeight` is the cut height of the walls nearest the camera. */
+type SceneBounds = { width: number; depth: number; height: number; nearHeight: number };
 
-function Controls({ target, direction, bounds }: {
+function Controls({ target, overhead, bounds }: {
   target: THREE.Vector3;
-  direction: THREE.Vector3;
+  overhead: boolean;
   bounds: SceneBounds;
 }) {
   const { camera, gl, size } = useThree();
   const controls = React.useRef<OrbitControls | null>(null);
   React.useLayoutEffect(() => {
+    // Portrait screens look down more steeply so the plan fills the taller frame.
+    const elevation = size.width < size.height * 0.8 ? ELEVATION_PORTRAIT : ELEVATION;
+    const direction = overhead
+      ? new THREE.Vector3(0, 1, 0.001).normalize()
+      : new THREE.Vector3(Math.cos(elevation) * Math.sin(AZIMUTH), Math.sin(elevation), Math.cos(elevation) * Math.cos(AZIMUTH));
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const basis = new THREE.PerspectiveCamera();
     basis.position.copy(direction);
@@ -38,25 +62,47 @@ function Controls({ target, direction, bounds }: {
     basis.updateMatrixWorld();
     const vertical = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const horizontal = vertical * size.width / Math.max(size.height, 1);
-    let distance = 2;
+    // Fit the plan's bounding box to the viewport, then re-centre on what is
+    // actually drawn: tall far walls and low near walls make the box lopsided on screen.
+    const corners: THREE.Vector3[] = [];
     for (const x of [-bounds.width / 2, bounds.width / 2]) {
       for (const z of [-bounds.depth / 2, bounds.depth / 2]) {
-        for (const y of [-0.24, bounds.height]) {
-          const corner = new THREE.Vector3(x, y - target.y, z).applyMatrix4(basis.matrixWorldInverse);
-          const frame = Math.max(Math.abs(corner.x) / Math.max(horizontal, 0.05), Math.abs(corner.y) / vertical);
-          distance = Math.max(distance, corner.z + 1 + frame * 1.19);
+        // Corners on the camera side only rise to the cut height of the near walls.
+        const near = x * direction.x + z * direction.z > 0;
+        for (const y of [-0.24, near ? bounds.nearHeight : bounds.height]) {
+          corners.push(new THREE.Vector3(x, y - target.y, z).applyMatrix4(basis.matrixWorldInverse));
         }
       }
     }
-    camera.position.copy(target).addScaledVector(direction, distance);
+    let distance = 2, offsetX = 0, offsetY = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      distance = 2;
+      for (const corner of corners) {
+        const frame = Math.max(Math.abs(corner.x - offsetX) / Math.max(horizontal, 0.05) * 1.04, Math.abs(corner.y - offsetY) / vertical * 1.06);
+        distance = Math.max(distance, corner.z + 1 + frame);
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const corner of corners) {
+        const depth = distance - 1 - corner.z;
+        minX = Math.min(minX, (corner.x - offsetX) / depth); maxX = Math.max(maxX, (corner.x - offsetX) / depth);
+        minY = Math.min(minY, (corner.y - offsetY) / depth); maxY = Math.max(maxY, (corner.y - offsetY) / depth);
+      }
+      offsetX += (minX + maxX) / 2 * distance;
+      offsetY += (minY + maxY) / 2 * distance;
+    }
+    const right = new THREE.Vector3().setFromMatrixColumn(basis.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(basis.matrixWorld, 1);
+    const focus = target.clone().addScaledVector(right, offsetX).addScaledVector(up, offsetY);
+    camera.position.copy(focus).addScaledVector(direction, distance);
     camera.far = Math.max(300, distance * 8);
     camera.updateProjectionMatrix();
-    camera.lookAt(target);
+    camera.lookAt(focus);
     const orbit = new OrbitControls(camera, gl.domElement);
-    orbit.target.copy(target);
+    orbit.target.copy(focus);
     orbit.enableDamping = true;
     orbit.maxPolarAngle = Math.PI / 2.24;
     orbit.minDistance = 1.5;
+    orbit.rotateSpeed = 0.7;
     orbit.maxDistance = Math.max(80, distance * 5);
     orbit.update();
     controls.current = orbit;
@@ -64,9 +110,109 @@ function Controls({ target, direction, bounds }: {
       controls.current = null;
       orbit.dispose();
     };
-  }, [bounds, camera, direction, gl, size.width, size.height, target]);
+  }, [bounds, camera, overhead, gl, size.width, size.height, target]);
   useFrame(() => controls.current?.update(), -2);
   return null;
+}
+
+/** Soft image-based light so the tops and sides of furniture shade differently, as in a lit model. */
+function SceneEnvironment() {
+  const gl = useThree((state) => state.gl);
+  const environment = React.useMemo(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const texture = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
+    pmrem.dispose();
+    return texture;
+  }, [gl]);
+  React.useEffect(() => () => environment.dispose(), [environment]);
+  return <primitive object={environment} attach="environment" />;
+}
+
+let wallShadeTexture: THREE.Texture | null = null;
+/** Vertical gradient (strong at the top edge) used for the shading where walls meet the floor. */
+function wallShade() {
+  if (wallShadeTexture || typeof document === "undefined") return wallShadeTexture;
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 64;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  const gradient = context.createLinearGradient(0, 0, 0, 64);
+  gradient.addColorStop(0, "#fff");
+  gradient.addColorStop(0.35, "#5a5a5a");
+  gradient.addColorStop(1, "#000");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 4, 64);
+  wallShadeTexture = new THREE.CanvasTexture(canvas);
+  return wallShadeTexture;
+}
+
+const noRaycast = () => {};
+
+/** A soft dark band on the floor along one side of a wall segment. */
+function WallFloorShade({ w, t0, t1, side }: { w: Wall; t0: number; t1: number; side: 1 | -1 }) {
+  const texture = wallShade();
+  if (!texture || t1 - t0 < 5) return null;
+  const d = wallDir(w);
+  const width = 0.3;
+  const mid = add(add(w.a, mul(d, (t0 + t1) / 2)), mul(perp(d), side * (w.thickness / 2)));
+  return (
+    <group position={[m(mid.x), 0.011, m(mid.y)]} rotation={[0, -Math.atan2(d.y, d.x), 0]}>
+      <mesh position={[0, 0, side * width / 2]} rotation={[-Math.PI / 2, 0, side > 0 ? 0 : Math.PI]} raycast={noRaycast}>
+        <planeGeometry args={[m(t1 - t0), width]} />
+        <meshBasicMaterial color="#3a2f24" alphaMap={texture} transparent opacity={0.4} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * A rug that ties the coffee table to the nearest sofa: it runs under the
+ * sofa's front legs and stays inside the room. It is decorative and never selectable.
+ */
+function seatingRug(doc: FloorDoc, table: PlanObject): Rect | null {
+  const tb = objectBounds(table);
+  const c = centre(tb);
+  const room = roomAt(doc.rooms, c);
+  if (!room || room.roomType !== "living") return null;
+  const polygon = roomPolygon(room);
+  const fits = (r: Rect) => [[r.x, r.y], [r.x + r.width, r.y], [r.x + r.width, r.y + r.height], [r.x, r.y + r.height]]
+    .every(([x, y]) => pointInPolygon({ x, y }, polygon));
+  const sofa = doc.objects
+    .filter((o) => (o.furnitureType === "sofa" || o.furnitureType === "armchair") && roomAt(doc.rooms, centre(objectBounds(o)))?.id === room.id)
+    .sort((a, b) => dist(centre(objectBounds(a)), c) - dist(centre(objectBounds(b)), c))[0];
+  const candidates: Rect[] = [];
+  if (sofa) {
+    const sb = objectBounds(sofa);
+    const sc = centre(sb);
+    const tuck = 30;
+    let x0 = Math.min(tb.x - 35, sb.x + 15), x1 = Math.max(tb.x + tb.width + 35, sb.x + sb.width - 15);
+    let y0 = Math.min(tb.y - 35, sb.y + 15), y1 = Math.max(tb.y + tb.height + 35, sb.y + sb.height - 15);
+    if (Math.abs(sc.y - c.y) >= Math.abs(sc.x - c.x)) {
+      if (sc.y > c.y) { y0 = tb.y - 35; y1 = sb.y + tuck; } else { y0 = sb.y + sb.height - tuck; y1 = tb.y + tb.height + 35; }
+    } else if (sc.x > c.x) { x0 = tb.x - 35; x1 = sb.x + tuck; } else { x0 = sb.x + sb.width - tuck; x1 = tb.x + tb.width + 35; }
+    if (x1 > x0 && y1 > y0) candidates.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  }
+  candidates.push({ x: tb.x - 40, y: tb.y - 35, width: tb.width + 80, height: tb.height + 70 });
+  return candidates.find(fits) ?? null;
+}
+
+function Rug({ rect }: { rect: Rect }) {
+  const border = Math.min(8, rect.width / 8, rect.height / 8);
+  return (
+    <group position={[m(rect.x + rect.width / 2), 0, m(rect.y + rect.height / 2)]}>
+      <mesh position={[0, 0.011, 0]} receiveShadow raycast={noRaycast}>
+        <boxGeometry args={[m(rect.width), 0.012, m(rect.height)]} />
+        <meshStandardMaterial color="#6f675c" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.0175, 0]} receiveShadow raycast={noRaycast}>
+        <boxGeometry args={[m(rect.width - border * 2), 0.002, m(rect.height - border * 2)]} />
+        <meshStandardMaterial color="#a39886" roughness={1} />
+      </mesh>
+    </group>
+  );
 }
 
 function ExteriorCut({ mid, outward, children }: {
@@ -107,7 +253,7 @@ function RoomFloor({ pts, texture }: { pts: Pt[]; texture: THREE.Texture | null 
   React.useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.215, 0]} receiveShadow>
-      <meshStandardMaterial attach="material-0" map={texture} color={texture ? "#ffffff" : "#dec9a8"} roughness={0.9} />
+      <meshStandardMaterial attach="material-0" map={texture} color={texture ? "#ffffff" : "#dec9a8"} roughness={0.78} />
       <meshStandardMaterial attach="material-1" color="#978c7e" roughness={0.9} />
     </mesh>
   );
@@ -170,18 +316,23 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
   const cx = m(b.x + b.width / 2), cz = m(b.y + b.height / 2);
   const span = Math.max(m(b.width), m(b.height), 4);
   const target = React.useMemo(() => new THREE.Vector3(cx, 0.85, cz), [cx, cz]);
-  const direction = React.useMemo(() => angle === "overhead"
-    ? new THREE.Vector3(0, 1, 0.001).normalize()
-    : new THREE.Vector3(0.47, 0.83, 0.75).normalize(), [angle]);
-  const bounds = React.useMemo(() => ({ width: m(b.width) + 0.4, depth: m(b.height) + 0.4, height: m(wallHeight) }), [b.width, b.height, wallHeight]);
+  // Framing assumes the dollhouse cut, so switching wall modes never moves the camera.
+  const bounds = React.useMemo(() => ({
+    width: m(b.width) + 0.3,
+    depth: m(b.height) + 0.3,
+    height: m(wallHeight),
+    nearHeight: m(Math.min(wallHeight, CUT.near)),
+  }), [b.width, b.height, wallHeight]);
 
-  function wallOutward(wall: Wall) {
+  function insideSides(wall: Wall) {
     const mid = lerp(wall.a, wall.b, 0.5);
     const normal = perp(wallDir(wall));
     const sample = wall.thickness / 2 + 3;
-    const inside = (side: number) => roomPolygons.some((polygon) => pointInPolygon(add(mid, mul(normal, side * sample)), polygon));
-    const positive = inside(1), negative = inside(-1);
-    return positive === negative ? null : mul(normal, positive ? -1 : 1);
+    return ([1, -1] as const).filter((side) => roomPolygons.some((polygon) => pointInPolygon(add(mid, mul(normal, side * sample)), polygon)));
+  }
+  function wallOutward(wall: Wall) {
+    const sides = insideSides(wall);
+    return sides.length === 1 ? mul(perp(wallDir(wall)), -sides[0]) : null;
   }
   const [viewKey, setViewKey] = React.useState(0);
   const lightTarget = React.useMemo(() => {
@@ -189,20 +340,113 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
     object.position.set(cx, 0, cz);
     return object;
   }, [cx, cz]);
+  const rugs = doc.objects.filter((object) => object.furnitureType === "coffee_table")
+    .map((table) => ({ id: table.id, rect: seatingRug(doc, table) }))
+    .filter((rug): rug is { id: string; rect: Rect } => rug.rect !== null);
+
+  /** One wall at cut height H: solid runs, openings, frames, sills and door leaves. */
+  function renderWall(w: Wall, H: number) {
+    const solid = (t0: number, t1: number, y0: number, y1: number, key: string) => y1 - y0 < 0.5 ? null : <group key={key}>
+      <WallPiece w={w} t0={t0} t1={t1} y0={y0} y1={y1 >= H ? H - CAP : y1} />
+      {y1 >= H && <WallPiece w={{ ...w, thickness: w.thickness + 0.2 }} t0={t0} t1={t1} y0={H - CAP} y1={H} colour={CAP_COLOUR} />}
+    </group>;
+    const sides = insideSides(w);
+    return <group>
+      {wallSegments(w, openings).map(([t0, t1], i) => (
+        <group key={i}>
+          {solid(t0, t1, 0, H, "s")}
+          <WallPiece w={{ ...w, thickness: w.thickness + 1.6 }} t0={t0} t1={t1} y0={0} y1={Math.min(9, H - CAP)} colour={SKIRTING_COLOUR} />
+          {sides.map((side) => <WallFloorShade key={side} w={w} t0={t0} t1={t1} side={side} />)}
+        </group>
+      ))}
+      {openings.filter((o) => o.wallId === w.id).map((o) => {
+        const t0 = o.offset - o.width / 2, t1 = o.offset + o.width / 2;
+        if (o.kind === "window") {
+          // A wall cut below the sill shows no window at all.
+          if (H <= o.sill + 6) return <group key={o.id}>{solid(t0, t1, 0, H, "low")}</group>;
+          const bottom = o.sill;
+          const top = Math.min(o.sill + o.height, H);
+          const middle = (t0 + t1) / 2;
+          // Frame and glass sit in the middle of the wall so the reveal shows the wall's thickness.
+          const frame = { ...w, thickness: Math.max(5, w.thickness * 0.45) };
+          const rail = Math.min(4, (top - bottom) / 3, (t1 - t0) / 5);
+          return (
+            <group key={o.id}>
+              {solid(t0, t1, 0, bottom, "below")}
+              {solid(t0, t1, o.sill + o.height, H, "above")}
+              <WallPiece w={{ ...w, thickness: w.thickness + 5 }} t0={t0 - 4} t1={t1 + 4} y0={bottom - 3} y1={bottom} colour="#f8f5ef" />
+              <WallPiece w={{ ...w, thickness: 1.5 }} t0={t0} t1={t1} y0={bottom} y1={top} colour="#b7ccd2" opacity={0.3} />
+              <WallPiece w={frame} t0={t0} t1={t1} y0={bottom} y1={bottom + rail} colour={FRAME_COLOUR} />
+              {top === o.sill + o.height && <WallPiece w={frame} t0={t0} t1={t1} y0={top - rail} y1={top} colour={FRAME_COLOUR} />}
+              <WallPiece w={frame} t0={t0} t1={t0 + rail} y0={bottom} y1={top} colour={FRAME_COLOUR} />
+              <WallPiece w={frame} t0={t1 - rail} t1={t1} y0={bottom} y1={top} colour={FRAME_COLOUR} />
+              <WallPiece w={frame} t0={middle - rail / 2} t1={middle + rail / 2} y0={bottom} y1={top} colour={FRAME_COLOUR} />
+            </group>
+          );
+        }
+        const head = Math.min(o.height, H);
+        const jamb = { ...w, thickness: w.thickness + 2.4 };
+        const sym = o.kind === "door" ? doorSymbol(w, o) : null;
+        const leafHeight = Math.max(0, head - (head < o.height ? 0 : 1));
+        const slab = (a: Pt, c: Pt, depth: number, key: string) => {
+          const mid = lerp(a, c, 0.5);
+          return (
+            <group key={key} position={[m(mid.x), 0, m(mid.y)]} rotation={[0, -Math.atan2(c.y - a.y, c.x - a.x), 0]}>
+              <mesh position={[0, m(leafHeight / 2), 0]} castShadow receiveShadow>
+                <boxGeometry args={[m(dist(a, c)), m(leafHeight), depth]} />
+                <meshStandardMaterial color={DOOR_COLOUR} roughness={0.6} />
+              </mesh>
+              {head < o.height && <mesh position={[0, m(leafHeight) + 0.004, 0]}>
+                <boxGeometry args={[m(dist(a, c)), 0.008, depth + 0.002]} />
+                <meshStandardMaterial color={CAP_COLOUR} />
+              </mesh>}
+            </group>
+          );
+        };
+        return (
+          <group key={o.id}>
+            {solid(t0, t1, o.height, H, "head")}
+            {/* Slim architraves keep the opening visually tied to its wall. */}
+            <WallPiece w={jamb} t0={t0 - 4} t1={t0} y0={0} y1={head} colour="#e6e0d6" />
+            <WallPiece w={jamb} t0={t1} t1={t1 + 4} y0={0} y1={head} colour="#e6e0d6" />
+            {H > o.height + CAP && <WallPiece w={jamb} t0={t0 - 4} t1={t1 + 4} y0={o.height} y1={o.height + 4} colour="#e6e0d6" />}
+            {sym && leafHeight > 4 && <>
+              {sym.leaves.map((leaf, i) => slab(leaf.hinge, leaf.tip, 0.04, `l${i}`))}
+              {sym.panels.filter((panel) => !panel.hidden).map((panel, i) => slab(lerp(panel.pts[0], panel.pts[3], 0.5), lerp(panel.pts[1], panel.pts[2], 0.5), Math.max(0.02, m(dist(panel.pts[0], panel.pts[3]))), `p${i}`))}
+            </>}
+          </group>
+        );
+      })}
+    </group>;
+  }
 
   return (
     <div className="relative size-full bg-[var(--plan-bg)]">
-      <Canvas key={`${viewKey}-${angle}`} shadows dpr={[1, 1.5]} camera={{ fov: 39, near: 0.05, far: 300 }} onPointerMissed={() => setSelectedId(null)} onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFShadowMap; }} aria-label="3D view of the drawing">
-        <color attach="background" args={["#dedbd3"]} />
-        <hemisphereLight args={["#fff8ee", "#877e73", 0.85]} />
+      <Canvas
+        key={`${viewKey}-${angle}`}
+        shadows
+        dpr={[1, 1.75]}
+        camera={{ fov: 32, near: 0.05, far: 300 }}
+        scene={{ environmentIntensity: 0.32 }}
+        gl={{ toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.97 }}
+        onPointerMissed={() => setSelectedId(null)}
+        onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFShadowMap; }}
+        aria-label="3D view of the drawing"
+      >
+        <color attach="background" args={["#e3e0d9"]} />
+        <SceneEnvironment />
+        <hemisphereLight args={["#fffaf1", "#b3a590", 0.42]} />
         <primitive object={lightTarget} />
-        <directionalLight target={lightTarget} position={[cx - 7, 13, cz + 7]} intensity={2.6} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={100} shadow-normalBias={0.014} shadow-radius={3} shadow-bias={-0.0001} />
-        <Controls target={target} direction={direction} bounds={bounds} />
+        {/* Key light from the upper left of the default view: lit tops, a lit side and a shaded side on every piece. */}
+        <directionalLight target={lightTarget} position={[cx - 8, 9.5, cz + 4.5]} intensity={2.9} color="#fff2df" castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={100} shadow-normalBias={0.02} shadow-radius={6} shadow-bias={-0.0002} />
+        <directionalLight target={lightTarget} position={[cx + 9, 6, cz + 2]} intensity={0.8} color="#eef1f4" />
+        <Controls target={target} overhead={angle === "overhead"} bounds={bounds} />
         {showLabels && <RoomLabels anchors={roomAnchors} labels={labels} />}
 
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.235, cz]} receiveShadow>
+        {/* The ground only carries the home's shadow, so it always matches the background. */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.235, cz]} receiveShadow raycast={noRaycast}>
           <planeGeometry args={[span * 4, span * 4]} />
-          <meshStandardMaterial color="#dedbd3" />
+          <shadowMaterial opacity={0.13} color="#3a3128" />
         </mesh>
 
         {doc.rooms.map((room, index) => (
@@ -210,81 +454,15 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         ))}
 
         {walls.map((w) => {
-          const renderWall = (H: number) => <group>
-            {wallSegments(w, openings).map(([t0, t1], i) => (
-              <group key={i}>
-                <WallPiece w={w} t0={t0} t1={t1} y0={0} y1={H - 2} />
-                <WallPiece w={w} t0={t0} t1={t1} y0={H - 2} y1={H} colour="#585752" />
-                <WallPiece w={{ ...w, thickness: w.thickness + 1.5 }} t0={t0} t1={t1} y0={0} y1={8} colour="#d4cbbd" />
-              </group>
-            ))}
-            {openings.filter((o) => o.wallId === w.id).map((o) => {
-              const t0 = o.offset - o.width / 2, t1 = o.offset + o.width / 2;
-              if (o.kind === "window") {
-                const bottom = Math.min(o.sill, H);
-                const top = Math.min(o.sill + o.height, H);
-                const middle = (t0 + t1) / 2;
-                const frame = { ...w, thickness: Math.max(5, w.thickness * 0.5) };
-                const rail = Math.min(4, (top - bottom) / 3, (t1 - t0) / 5);
-                return (
-                  <group key={o.id}>
-                    <WallPiece w={w} t0={t0} t1={t1} y0={0} y1={Math.min(o.sill, H)} />
-                    <WallPiece w={w} t0={t0} t1={t1} y0={Math.min(o.sill + o.height, H)} y1={H} />
-                    <WallPiece w={{ ...w, thickness: 2 }} t0={t0} t1={t1} y0={Math.min(o.sill, H)} y1={Math.min(o.sill + o.height, H)} colour="#bccbd0" opacity={0.22} />
-                    <WallPiece w={frame} t0={t0} t1={t1} y0={bottom} y1={bottom + rail} colour="#777a75" />
-                    <WallPiece w={frame} t0={t0} t1={t1} y0={top - rail} y1={top} colour="#777a75" />
-                    <WallPiece w={frame} t0={t0} t1={t0 + rail} y0={bottom} y1={top} colour="#777a75" />
-                    <WallPiece w={frame} t0={t1 - rail} t1={t1} y0={bottom} y1={top} colour="#777a75" />
-                    <WallPiece w={frame} t0={middle - rail / 2} t1={middle + rail / 2} y0={bottom} y1={top} colour="#777a75" />
-                  </group>
-                );
-              }
-              return <WallPiece key={o.id} w={w} t0={t0} t1={t1} y0={Math.min(o.height, H)} y1={H} />;
-            })}
-          </group>;
-          const outward = cut === "cutaway" && angle !== "overhead" ? wallOutward(w) : null;
-          const height = cut === "full" ? wallHeight : Math.min(wallHeight, angle === "overhead" ? 70 : outward ? 235 : 155);
+          if (cut === "full") return <group key={w.id}>{renderWall(w, wallHeight)}</group>;
+          if (angle === "overhead") return <group key={w.id}>{renderWall(w, Math.min(wallHeight, CUT.overhead))}</group>;
+          const outward = wallOutward(w);
           return outward
-            ? <ExteriorCut key={w.id} mid={lerp(w.a, w.b, 0.5)} outward={outward}>{renderWall(Math.min(wallHeight, 46))}{renderWall(height)}</ExteriorCut>
-            : <group key={w.id}>{renderWall(height)}</group>;
+            ? <ExteriorCut key={w.id} mid={lerp(w.a, w.b, 0.5)} outward={outward}>{renderWall(w, Math.min(wallHeight, CUT.near))}{renderWall(w, wallHeight)}</ExteriorCut>
+            : <group key={w.id}>{renderWall(w, Math.min(wallHeight, CUT.interior))}</group>;
         })}
 
-        {/* Door leaves (open 90°) and sliding panels, from the same symbol as the plan */}
-        {openings.filter((o) => o.kind === "door").map((o) => {
-          const w = walls.find((x) => x.id === o.wallId);
-          if (!w) return null;
-          const sym = doorSymbol(w, o);
-          const h = Math.min(o.height, cut === "full" ? wallHeight : Math.min(wallHeight, angle === "overhead" ? 70 : 190));
-          const slab = (a: Pt, b: Pt, depth: number, key: string) => {
-            const mid = lerp(a, b, 0.5);
-            return (
-              <mesh key={key} position={[m(mid.x), m(h / 2), m(mid.y)]} rotation={[0, -Math.atan2(b.y - a.y, b.x - a.x), 0]} castShadow>
-                <boxGeometry args={[m(dist(a, b)), m(h), depth]} />
-                <meshStandardMaterial color="#c9b79c" />
-              </mesh>
-            );
-          };
-          return (
-            <group key={`door-${o.id}`}>
-              {sym.leaves.map((lf, i) => slab(lf.hinge, lf.tip, 0.04, `l${i}`))}
-              {sym.panels.filter((pn) => !pn.hidden).map((pn, i) => slab(lerp(pn.pts[0], pn.pts[3], 0.5), lerp(pn.pts[1], pn.pts[2], 0.5), Math.max(0.02, m(dist(pn.pts[0], pn.pts[3]))), `p${i}`))}
-            </group>
-          );
-        })}
-
-        {doc.objects.filter((object) => object.furnitureType === "coffee_table").map((table) => {
-          const center = centre(objectBounds(table));
-          const room = roomAt(doc.rooms, center);
-          if (!room || room.roomType !== "living") return null;
-          const polygon = roomPolygon(room);
-          const halfWidth = Math.min(105, table.width / 2 + 45);
-          const halfDepth = Math.min(85, table.height / 2 + 40);
-          if (![-1, 1].every((x) => [-1, 1].every((y) => pointInPolygon({ x: center.x + x * halfWidth, y: center.y + y * halfDepth }, polygon)))) return null;
-          return <mesh key={table.id} position={[m(center.x), 0.015, m(center.y)]} receiveShadow raycast={() => {}}>
-            <boxGeometry args={[m(halfWidth * 2), 0.014, m(halfDepth * 2)]} />
-            <meshStandardMaterial color="#8f8373" roughness={1} />
-          </mesh>;
-        })}
+        {rugs.map((rug) => <Rug key={rug.id} rect={rug.rect} />)}
 
         {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <group key={o.id} onClick={(event) => { event.stopPropagation(); setSelectedId(o.id); }}>
           <Furniture3D object={o} />
