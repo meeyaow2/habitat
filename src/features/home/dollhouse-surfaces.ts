@@ -9,30 +9,46 @@ function seeded(seed: number) {
   };
 }
 
+export type Surface = "wood" | "tile" | "bath" | "wallTile";
+
+/** Real-world size (m) covered by one texture repeat, and the tile grid inside it. */
+const TILE_LAYOUT: Record<Exclude<Surface, "wood">, { metres: number; tiles: number; grout: number; groutColour: string; base: number; warm: number }> = {
+  // 60 cm porcelain in kitchens, balconies and yards.
+  tile: { metres: 1.2, tiles: 2, grout: 3, groutColour: "#b6b3ab", base: 216, warm: 3 },
+  // 30 cm matte tiles with darker grout so bathroom floors read at the opening zoom.
+  bath: { metres: 1.2, tiles: 4, grout: 5, groutColour: "#9fa3a0", base: 206, warm: -2 },
+  // 30 cm glazed wall tiles, lighter than the floor.
+  wallTile: { metres: 0.6, tiles: 2, grout: 6, groutColour: "#c9ccc8", base: 236, warm: 0 },
+};
+
+/** Metres covered by one repeat, for surfaces whose UVs are scaled to world size. */
+export const surfaceRepeatMetres = (surface: Surface) => surface === "wood" ? 1.2 : TILE_LAYOUT[surface].metres;
+
 /**
- * Procedural floor finishes for the dollhouse. Room floors use world-space UVs
- * in metres, so `repeat` sets the real size: one wood texture covers
- * 1.2 m × 1.28 m (8 planks of 16 cm), one tile texture covers 1.2 m (2 × 2 tiles of 60 cm).
+ * Procedural finishes for the dollhouse. Room floors use world-space UVs in
+ * metres, so `repeat` sets the real size: one wood texture covers
+ * 1.2 m × 1.28 m (8 planks of 16 cm); tile layouts are listed in TILE_LAYOUT.
  */
-export function floorTexture(tile: boolean) {
+export function floorTexture(surface: Surface) {
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const context = canvas.getContext("2d");
   if (!context) return null;
-  const random = seeded(tile ? 11 : 7);
+  const random = seeded(surface === "wood" ? 7 : surface.length + 11);
 
-  if (tile) {
-    context.fillStyle = "#b9bcb7";
+  if (surface !== "wood") {
+    const layout = TILE_LAYOUT[surface];
+    context.fillStyle = layout.groutColour;
     context.fillRect(0, 0, size, size);
-    const tiles = 2, step = size / tiles, grout = 3;
+    const tiles = layout.tiles, step = size / tiles, grout = layout.grout;
     for (let row = 0; row < tiles; row++) {
       for (let column = 0; column < tiles; column++) {
-        const tone = 214 + Math.round(random() * 8);
-        context.fillStyle = `rgb(${tone}, ${tone + 2}, ${tone - 3})`;
+        const tone = layout.base + Math.round(random() * 7);
+        context.fillStyle = `rgb(${tone + layout.warm}, ${tone + 1}, ${tone - layout.warm - 2})`;
         context.fillRect(column * step + grout / 2, row * step + grout / 2, step - grout, step - grout);
         // Faint stone veining keeps the surface from reading as flat paint.
-        for (let speck = 0; speck < 140; speck++) {
+        for (let speck = 0; speck < 140 / tiles; speck++) {
           context.fillStyle = random() > 0.5 ? "rgba(255,255,255,0.18)" : "rgba(120,118,110,0.08)";
           context.fillRect(column * step + random() * step, row * step + random() * step, 2, 2);
         }
@@ -69,6 +85,7 @@ export function floorTexture(tile: boolean) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 8;
-  texture.repeat.set(1 / 1.2, 1 / (tile ? 1.2 : 1.28));
+  if (surface === "wood") texture.repeat.set(1 / 1.2, 1 / 1.28);
+  else if (surface !== "wallTile") texture.repeat.set(1 / TILE_LAYOUT[surface].metres, 1 / TILE_LAYOUT[surface].metres);
   return texture;
 }

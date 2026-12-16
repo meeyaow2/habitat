@@ -174,6 +174,7 @@ export const TEMPLATES: HomeTemplate[] = [
             { type: "tv_console", width: 1.5, x: 2.85, y: 0.325 },
             { type: "coffee_table", x: 2.85, y: 1.225 },
             { type: "sofa", width: 1.7, x: 2.85, y: 2.35, rotate: 180 },
+            { type: "floor_lamp", x: 1.775, y: 2.525 },
             { type: "dining_table", x: 1.05, y: 1.1, rotate: 90 },
             { type: "dining_chair", x: 0.35, y: 0.75, rotate: 270 },
             { type: "dining_chair", x: 0.35, y: 1.45, rotate: 270 },
@@ -183,7 +184,14 @@ export const TEMPLATES: HomeTemplate[] = [
           room("Main bath", "bathroom", 0, 4.0, 1.8, 2.1, bathroomFixtures()),
           room("Common bath", "bathroom", 1.8, 4.0, 1.8, 2.1, bathroomFixtures()),
           room("Dry kitchen", "dining", 3.6, 4.0, 2.0, 1.8),
-          room("Kitchen / utility", "kitchen", 3.6, 5.8, 3.0, 3.4, [{ type: "counter", at: "right", rotate: 90 }, { type: "hob", x: 2.6, y: 2.25, rotate: 90, kind: "fixture" }]),
+          // An L-shaped kitchen: hob run with wall cabinets on the west wall, sink run under the
+          // south window, and the fridge and washer on the north wall beside the sliding door,
+          // leaving 1.8 m of clear floor to work in.
+          room("Kitchen / utility", "kitchen", 3.6, 5.8, 3.0, 3.4, [
+            { type: "counter", width: 2.3, x: 0.4, y: 2.15, rotate: 270 }, { type: "hob", x: 0.4, y: 1.8, rotate: 270, kind: "fixture" },
+            { type: "counter", width: 1.6, x: 1.5, y: 3.0, rotate: 180 }, { type: "sink", x: 1.4, y: 3.0, rotate: 180, kind: "fixture" },
+            { type: "fridge", x: 1.95, y: 0.45 }, { type: "washer", x: 2.6, y: 0.4 },
+          ]),
           room("Household shelter", "household_shelter", 6.6, 4.2, 1.6, 2.4, undefined, true),
           room("Air-con ledge", "balcony", 0, 6.1, 1.5, 2.0),
         ],

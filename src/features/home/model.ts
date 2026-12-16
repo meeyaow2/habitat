@@ -195,6 +195,9 @@ export const FURNITURE_TYPES = [
   { value: "shower", label: "Shower", w: 78, h: 78 },
   { value: "sink", label: "Kitchen sink", w: 70, h: 48 },
   { value: "hob", label: "Hob", w: 60, h: 48 },
+  { value: "fridge", label: "Fridge", w: 70, h: 70 },
+  { value: "washer", label: "Washing machine", w: 60, h: 60 },
+  { value: "floor_lamp", label: "Floor lamp", w: 35, h: 35 },
 ] as const;
 
 export type FurnitureType = (typeof FURNITURE_TYPES)[number]["value"];

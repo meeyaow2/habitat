@@ -8,9 +8,10 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, perp, pointInPolygon, polygonArea, polygonCentroid, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
 import { boundsOf, centre, newId, docBounds, objectBounds, roomAt, roomPolygon, type FloorDoc, type PlanObject, type Rect } from "./model";
-import { Furniture3D } from "./furniture-3d";
+import { Furniture3D, type WallMount } from "./furniture-3d";
+import { counterBackWall, counterInserts, counterUnder } from "./dollhouse-fittings";
 import { PLAN } from "./palette";
-import { floorTexture } from "./dollhouse-surfaces";
+import { floorTexture, surfaceRepeatMetres, type Surface } from "./dollhouse-surfaces";
 
 /**
  * Live 3D view generated from the same drawing as the 2D plan — walls,
@@ -34,10 +35,10 @@ const FRAME_COLOUR = "#6f716c";
  * full height with their windows to give the rooms depth.
  */
 const CUT = { near: 42, interior: 118, overhead: 70 };
-/** Default opening view: 32° round from the front, 54° above the horizon (steeper on portrait screens). */
-const AZIMUTH = THREE.MathUtils.degToRad(32);
-const ELEVATION = THREE.MathUtils.degToRad(54);
-const ELEVATION_PORTRAIT = THREE.MathUtils.degToRad(63);
+/** Default opening view: 24° round from the plan's bottom edge, 60° above the horizon (steeper on portrait screens). */
+const AZIMUTH = THREE.MathUtils.degToRad(24);
+const ELEVATION = THREE.MathUtils.degToRad(60);
+const ELEVATION_PORTRAIT = THREE.MathUtils.degToRad(66);
 
 /** Plan extent in metres; `nearHeight` is the cut height of the walls nearest the camera. */
 type SceneBounds = { width: number; depth: number; height: number; nearHeight: number };
@@ -169,6 +170,32 @@ function WallFloorShade({ w, t0, t1, side }: { w: Wall; t0: number; t1: number; 
 }
 
 /**
+ * Glazed wall tiles on the bathroom side of a wall run, up to door-head
+ * height (or the cut). UVs are in metres so the 30 cm grid stays true to size.
+ */
+function WallTiles({ w, t0, t1, side, top, texture }: { w: Wall; t0: number; t1: number; side: 1 | -1; top: number; texture: THREE.Texture | null }) {
+  const length = m(t1 - t0), height = m(top);
+  const geometry = React.useMemo(() => {
+    const plane = new THREE.PlaneGeometry(length, height);
+    const uv = plane.attributes.uv;
+    const metres = surfaceRepeatMetres("wallTile");
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * length / metres, uv.getY(i) * height / metres);
+    return plane;
+  }, [length, height]);
+  React.useEffect(() => () => geometry.dispose(), [geometry]);
+  if (!texture || t1 - t0 < 5 || top < 20) return null;
+  const d = wallDir(w);
+  const mid = add(w.a, mul(d, (t0 + t1) / 2));
+  return (
+    <group position={[m(mid.x), height / 2, m(mid.y)]} rotation={[0, -Math.atan2(d.y, d.x), 0]}>
+      <mesh geometry={geometry} position={[0, 0, side * m(w.thickness / 2 + 0.9)]} rotation={[0, side > 0 ? 0 : Math.PI, 0]} receiveShadow raycast={noRaycast}>
+        <meshStandardMaterial map={texture} roughness={0.34} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
  * A rug that ties the coffee table to the nearest sofa: it runs under the
  * sofa's front legs and stays inside the room. It is decorative and never selectable.
  */
@@ -287,12 +314,11 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const selected = doc.objects.find((object) => object.id === selectedId);
   const [hover, setHover] = React.useState<string | null>(null);
-  const [surfaces, setSurfaces] = React.useState<{ wood: THREE.Texture | null; tile: THREE.Texture | null }>({ wood: null, tile: null });
+  const [surfaces, setSurfaces] = React.useState<Partial<Record<Surface, THREE.Texture | null>>>({});
   React.useEffect(() => {
-    const wood = floorTexture(false);
-    const tile = floorTexture(true);
-    setSurfaces({ wood, tile });
-    return () => { wood?.dispose(); tile?.dispose(); };
+    const made = { wood: floorTexture("wood"), tile: floorTexture("tile"), bath: floorTexture("bath"), wallTile: floorTexture("wallTile") };
+    setSurfaces(made);
+    return () => Object.values(made).forEach((texture) => texture?.dispose());
   }, []);
   const roomPolygons = React.useMemo(() => doc.rooms.map(roomPolygon), [doc.rooms]);
   const roomAnchors = React.useMemo(() => roomPolygons.map((polygon) => {
@@ -334,6 +360,43 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
     const sides = insideSides(wall);
     return sides.length === 1 ? mul(perp(wallDir(wall)), -sides[0]) : null;
   }
+  const bathrooms = roomPolygons.filter((_, index) => doc.rooms[index].roomType === "bathroom");
+  /** Stretches of wall run [t0, t1] (cm along the wall) that face into a bathroom on each side. */
+  function bathroomRuns(wall: Wall, t0: number, t1: number) {
+    if (!bathrooms.length) return [];
+    const dir = wallDir(wall), normal = perp(dir);
+    const sample = wall.thickness / 2 + 3, step = 5;
+    const runs: { side: 1 | -1; t0: number; t1: number }[] = [];
+    for (const side of [1, -1] as const) {
+      let start: number | null = null;
+      for (let t = t0; t <= t1 + 0.001; t += step) {
+        const at = Math.min(t, t1);
+        const inside = bathrooms.some((polygon) => pointInPolygon(add(add(wall.a, mul(dir, at)), mul(normal, side * sample)), polygon));
+        if (inside && start === null) start = Math.max(t0, at - step / 2);
+        if ((!inside || at >= t1) && start !== null) {
+          runs.push({ side, t0: start, t1: inside ? t1 : at - step / 2 });
+          start = null;
+        }
+      }
+    }
+    return runs;
+  }
+  const dollhouse = cut === "cutaway" && angle === "angled";
+  /** Kitchen fittings derived from the plan: worktop inserts, which fixtures they draw, and where wall cabinets hang. */
+  const fittings = new Map<string, { inserts?: ReturnType<typeof counterInserts>; mounted?: boolean; uppers?: WallMount | null }>();
+  for (const object of doc.objects) {
+    if (object.furnitureType === "counter") {
+      const wall = counterBackWall(walls, openings, object);
+      const outward = wall && wallOutward(wall);
+      const mid = wall && lerp(wall.a, wall.b, 0.5);
+      const uppers: WallMount | null = !wall || angle === "overhead" ? null
+        : cut === "full" ? "always"
+        : outward && mid ? { mid: { x: m(mid.x), z: m(mid.y) }, outward: { x: outward.x, z: outward.y } } : null;
+      fittings.set(object.id, { inserts: counterInserts(doc, object), uppers });
+    } else if (object.furnitureType === "sink" || object.furnitureType === "hob") {
+      fittings.set(object.id, { mounted: counterUnder(doc, object) !== null });
+    }
+  }
   const [viewKey, setViewKey] = React.useState(0);
   const lightTarget = React.useMemo(() => {
     const object = new THREE.Object3D();
@@ -355,6 +418,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
       {wallSegments(w, openings).map(([t0, t1], i) => (
         <group key={i}>
           {solid(t0, t1, 0, H, "s")}
+          {bathroomRuns(w, t0, t1).map((run) => <WallTiles key={`t${run.side}${run.t0}`} w={w} t0={run.t0} t1={run.t1} side={run.side} top={Math.min(H - CAP, 210)} texture={surfaces.wallTile ?? null} />)}
           <WallPiece w={{ ...w, thickness: w.thickness + 1.6 }} t0={t0} t1={t1} y0={0} y1={Math.min(9, H - CAP)} colour={SKIRTING_COLOUR} />
           {sides.map((side) => <WallFloorShade key={side} w={w} t0={t0} t1={t1} side={side} />)}
         </group>
@@ -430,7 +494,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         scene={{ environmentIntensity: 0.32 }}
         gl={{ toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.97 }}
         onPointerMissed={() => setSelectedId(null)}
-        onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFShadowMap; }}
+        onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFShadowMap; gl.localClippingEnabled = true; }}
         aria-label="3D view of the drawing"
       >
         <color attach="background" args={["#e3e0d9"]} />
@@ -450,7 +514,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         </mesh>
 
         {doc.rooms.map((room, index) => (
-          <RoomFloor key={room.id} pts={roomPolygons[index]} texture={["bathroom", "kitchen", "balcony", "utility"].includes(room.roomType) ? surfaces.tile : surfaces.wood} />
+          <RoomFloor key={room.id} pts={roomPolygons[index]} texture={(room.roomType === "bathroom" ? surfaces.bath : ["kitchen", "balcony", "utility"].includes(room.roomType) ? surfaces.tile : surfaces.wood) ?? null} />
         ))}
 
         {walls.map((w) => {
@@ -465,7 +529,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         {rugs.map((rug) => <Rug key={rug.id} rect={rug.rect} />)}
 
         {doc.objects.filter((o) => o.kind === "furniture" || o.kind === "fixture").map((o) => <group key={o.id} onClick={(event) => { event.stopPropagation(); setSelectedId(o.id); }}>
-          <Furniture3D object={o} />
+          <Furniture3D object={o} {...fittings.get(o.id)} section={dollhouse ? m(CUT.interior) : null} />
           {selectedId === o.id && <SelectionFootprint object={o} />}
         </group>)}
 

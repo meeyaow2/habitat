@@ -1189,5 +1189,9 @@ function FurnitureDetail({ o }: { o: PlanObject }) {
   if (o.furnitureType === "basin" || o.furnitureType === "sink") return <Group listening={false}><Rect x={6} y={6} width={o.width - 12} height={o.height - 12} cornerRadius={8} stroke={stroke} strokeWidth={2} /><Circle x={o.width / 2} y={o.height / 2} radius={4} fill={stroke} /></Group>;
   if (o.furnitureType === "shower") return <Group listening={false}><Line points={[8, 8, o.width - 8, o.height - 8]} stroke={stroke} strokeWidth={1.5} /><Line points={[o.width - 8, 8, 8, o.height - 8]} stroke={stroke} strokeWidth={1.5} /><Circle x={o.width / 2} y={o.height / 2} radius={8} stroke={stroke} strokeWidth={2} /></Group>;
   if (o.furnitureType === "hob") return <Group listening={false}>{[[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]].map(([x, y], i) => <Circle key={i} x={o.width * x} y={o.height * y} radius={Math.min(o.width, o.height) * 0.12} stroke={stroke} strokeWidth={1.5} />)}</Group>;
+  // Fridge: door line along the front (bottom edge), with the handle side marked.
+  if (o.furnitureType === "fridge") return <Group listening={false}><Line points={[4, o.height - 9, o.width - 4, o.height - 9]} stroke={stroke} strokeWidth={2} /><Line points={[o.width - 12, o.height - 9, o.width - 12, o.height - 22]} stroke={stroke} strokeWidth={2} /></Group>;
+  if (o.furnitureType === "washer") return <Circle listening={false} x={o.width / 2} y={o.height * 0.55} radius={Math.min(o.width, o.height) * 0.3} stroke={stroke} strokeWidth={2} />;
+  if (o.furnitureType === "floor_lamp") return <Group listening={false}><Circle x={o.width / 2} y={o.height / 2} radius={Math.min(o.width, o.height) * 0.38} stroke={stroke} strokeWidth={1.5} /><Circle x={o.width / 2} y={o.height / 2} radius={2.5} fill={stroke} /></Group>;
   return null;
 }

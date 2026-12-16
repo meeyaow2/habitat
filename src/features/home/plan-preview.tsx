@@ -75,6 +75,9 @@ function PreviewObject({ object }: { object: PlanObject }) {
     {(object.furnitureType === "sink" || object.furnitureType === "basin") && <rect x={7} y={7} width={object.width - 14} height={object.height - 14} rx={7} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
     {object.furnitureType === "hob" && <g fill="none" stroke={FURNITURE_STROKE} strokeWidth={2}>{[[.3,.3],[.7,.3],[.3,.7],[.7,.7]].map(([x,y], i) => <circle key={i} cx={object.width*x} cy={object.height*y} r={8} />)}</g>}
     {object.furnitureType === "toilet" && <ellipse cx={object.width / 2} cy={object.height * .62} rx={object.width * .3} ry={object.height * .22} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
+    {object.furnitureType === "washer" && <circle cx={object.width / 2} cy={object.height * .55} r={Math.min(object.width, object.height) * .3} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
+    {object.furnitureType === "fridge" && <line x1={4} y1={object.height - 9} x2={object.width - 4} y2={object.height - 9} stroke={FURNITURE_STROKE} strokeWidth={2} />}
+    {object.furnitureType === "floor_lamp" && <circle cx={object.width / 2} cy={object.height / 2} r={Math.min(object.width, object.height) * .38} fill="none" stroke={FURNITURE_STROKE} strokeWidth={1.5} />}
     {object.furnitureType === "shower" && <g stroke={FURNITURE_STROKE} strokeWidth={1.5}><line x1={8} y1={8} x2={object.width - 8} y2={object.height - 8} /><line x1={object.width - 8} y1={8} x2={8} y2={object.height - 8} /></g>}
   </g>;
 }
