@@ -43,6 +43,9 @@ const ELEVATION_PORTRAIT = THREE.MathUtils.degToRad(66);
 /** Plan extent in metres; `nearHeight` is the cut height of the walls nearest the camera. */
 type SceneBounds = { width: number; depth: number; height: number; nearHeight: number };
 
+/** How far a pointer may wander before a press counts as a drag: finger taps wobble more than clicks. */
+const TAP_SLOP = { mouse: 4, touch: 10 };
+
 function Controls({ target, overhead, bounds }: {
   target: THREE.Vector3;
   overhead: boolean;
@@ -104,10 +107,41 @@ function Controls({ target, overhead, bounds }: {
     orbit.maxPolarAngle = Math.PI / 2.24;
     orbit.minDistance = 1.5;
     orbit.rotateSpeed = 0.7;
-    orbit.maxDistance = Math.max(80, distance * 5);
+    // Zooming out stops while the home is still big enough to read and pick from.
+    orbit.maxDistance = distance * 2;
     orbit.update();
     controls.current = orbit;
+
+    // A tap that wobbles by a few pixels should select a piece without also turning the view,
+    // so single-pointer moves reach the orbit controls only once they leave a small dead zone.
+    // These capture listeners on the canvas run before the controls' own listeners.
+    const element = gl.domElement;
+    const pressed = new Map<number, { x: number; y: number }>();
+    let dragging = false;
+    const onDown = (event: PointerEvent) => {
+      pressed.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pressed.size > 1) dragging = true;
+    };
+    const onMove = (event: PointerEvent) => {
+      const start = pressed.get(event.pointerId);
+      if (!start || dragging) return;
+      const slop = event.pointerType === "mouse" ? TAP_SLOP.mouse : TAP_SLOP.touch;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < slop) event.stopImmediatePropagation();
+      else dragging = true;
+    };
+    const onUp = (event: PointerEvent) => {
+      pressed.delete(event.pointerId);
+      if (pressed.size === 0) dragging = false;
+    };
+    element.addEventListener("pointerdown", onDown, true);
+    element.addEventListener("pointermove", onMove, true);
+    element.addEventListener("pointerup", onUp, true);
+    element.addEventListener("pointercancel", onUp, true);
     return () => {
+      element.removeEventListener("pointerdown", onDown, true);
+      element.removeEventListener("pointermove", onMove, true);
+      element.removeEventListener("pointerup", onUp, true);
+      element.removeEventListener("pointercancel", onUp, true);
       controls.current = null;
       orbit.dispose();
     };
