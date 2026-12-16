@@ -5,6 +5,8 @@ import * as React from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Segmented } from "@/components/ui/segmented";
 import { add, dist, doorSymbol, lerp, mul, perp, pointInPolygon, polygonArea, polygonCentroid, wallDir, wallSegments, wallsFromPolygons, type Pt, type Wall } from "./cad";
 import { boundsOf, centre, newId, docBounds, objectBounds, roomAt, roomPolygon, type FloorDoc, type PlanObject, type Rect } from "./model";
@@ -340,13 +342,25 @@ function RoomLabels({ anchors, labels }: {
   return null;
 }
 
-export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: { doc: FloorDoc; wallHeight: number; pins: Record<string, Pin>; onOpenAsset?: (assetId: string) => void; onEditObject?: (objectId: string) => void }) {
+export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject, onSelectionChange, touch = false }: {
+  doc: FloorDoc;
+  wallHeight: number;
+  pins: Record<string, Pin>;
+  onOpenAsset?: (assetId: string) => void;
+  onEditObject?: (objectId: string) => void;
+  /** Lets the page tuck its own hint away while a piece is selected on a phone. */
+  onSelectionChange?: (selected: boolean) => void;
+  /** The primary input is a finger: hints talk about pinching rather than scrolling. */
+  touch?: boolean;
+}) {
   const [showLabels, setShowLabels] = React.useState(false);
   const labels = React.useRef<(HTMLDivElement | null)[]>([]);
   const [cut, setCut] = React.useState<"full" | "cutaway">("cutaway");
   const [angle, setAngle] = React.useState<"angled" | "overhead">("angled");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const selected = doc.objects.find((object) => object.id === selectedId);
+  const hasSelection = !!selected;
+  React.useEffect(() => onSelectionChange?.(hasSelection), [hasSelection, onSelectionChange]);
   const [hover, setHover] = React.useState<string | null>(null);
   const [surfaces, setSurfaces] = React.useState<Partial<Record<Surface, THREE.Texture | null>>>({});
   React.useEffect(() => {
@@ -576,7 +590,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
             <group
               key={o.id}
               position={[m(c.x), 0, m(c.y)]}
-              onPointerOver={(e) => { e.stopPropagation(); setHover(pin.name); document.body.style.cursor = "pointer"; }}
+              onPointerOver={(e) => { e.stopPropagation(); setHover(`${pin.name} · warranty marker`); document.body.style.cursor = "pointer"; }}
               onPointerOut={() => { setHover(null); document.body.style.cursor = ""; }}
               onClick={(e) => { e.stopPropagation(); onOpenAsset?.(o.assetId!); }}
             >
@@ -597,21 +611,60 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject }: {
         </div>
       ))}
       <div className="pointer-events-none absolute bottom-20 left-3 hidden rounded-md sm:block border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">
-        {hover ? <span className="font-medium text-fg">{hover}</span> : "Select furniture for sizes · drag to orbit · scroll to zoom"}
+        {hover ? <span className="font-medium text-fg">{hover}</span> : `Select furniture for sizes · drag to orbit · ${touch ? "pinch" : "scroll"} to zoom`}
       </div>
-      <div className="absolute left-3 right-3 top-3 flex flex-wrap items-center justify-end gap-2">
+      {/* Phones: one row. The walls toggle and Reset view stay visible; angle and labels sit in a menu. */}
+      <div className="absolute right-3 top-3 flex items-center gap-2 sm:hidden" aria-label="3D view controls">
+        <Segmented size="sm" label="Walls" value={cut} onChange={setCut} options={[{ value: "full", label: "Full walls" }, { value: "cutaway", label: "Dollhouse" }]} />
+        <button type="button" onClick={() => setViewKey((k) => k + 1)} className="h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs hover:text-fg">Reset view</button>
+        <Menu>
+          <MenuTrigger asChild>
+            <button type="button" aria-label="More view options" className="flex h-8 items-center gap-1 rounded-md border border-line bg-surface pl-2.5 pr-2 text-xs font-medium text-fg-muted shadow-xs hover:text-fg data-[state=open]:text-fg">More <ChevronDown className="size-3.5" aria-hidden /></button>
+          </MenuTrigger>
+          <MenuContent className="min-w-44">
+            <MenuLabel>Viewing angle</MenuLabel>
+            <MenuRadioGroup value={angle} onValueChange={(value) => setAngle(value as "angled" | "overhead")}>
+              <MenuRadioItem value="angled">Angled</MenuRadioItem>
+              <MenuRadioItem value="overhead">From above</MenuRadioItem>
+            </MenuRadioGroup>
+            <MenuSeparator />
+            <MenuCheckboxItem checked={showLabels} onCheckedChange={(checked) => setShowLabels(checked === true)}>Room labels</MenuCheckboxItem>
+          </MenuContent>
+        </Menu>
+      </div>
+      <div className="absolute left-3 right-3 top-3 hidden flex-wrap items-center justify-end gap-2 sm:flex">
         <button type="button" aria-pressed={showLabels} onClick={() => setShowLabels((value) => !value)} className="h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-fg">Room labels</button>
         <Segmented size="sm" label="Viewing angle" value={angle} onChange={setAngle} options={[{ value: "angled", label: "Angled" }, { value: "overhead", label: "From above" }]} />
         <button type="button" onClick={() => setViewKey((k) => k + 1)} className="h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs hover:text-fg">Reset view</button>
         <Segmented size="sm" label="Walls" value={cut} onChange={setCut} options={[{ value: "full", label: "Full walls" }, { value: "cutaway", label: "Dollhouse" }]} />
       </div>
-      {selected && <div className="absolute bottom-20 left-3 right-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface/95 p-3 shadow-sm sm:left-auto sm:max-w-sm" role="status">
+      {selected && <PhoneSelectionBar key={selected.id} object={selected} onEdit={onEditObject} onClose={() => setSelectedId(null)} />}
+      {selected && <div className="absolute bottom-20 right-3 hidden max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface/95 p-3 shadow-sm sm:flex" role="status">
         <div><p className="text-sm font-semibold">{selected.label || "Furniture"}</p><p className="text-sm text-fg-muted">{Math.round(selected.width)} × {Math.round(selected.height)} cm footprint</p><p className="text-xs text-fg-subtle">Furniture height is illustrative.</p></div>
         {onEditObject && <button type="button" className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white" onClick={() => onEditObject(selected.id)}>Move or resize</button>}
         <button type="button" className="px-2 py-2 text-sm text-fg-muted" onClick={() => setSelectedId(null)} aria-label="Close furniture details">Close</button>
       </div>}
     </div>
   );
+}
+
+/**
+ * Phones: a one-line bar at the foot of the view with the piece's name and size, so the
+ * model above stays visible and tappable. "More" opens the note and the edit action.
+ */
+function PhoneSelectionBar({ object, onEdit, onClose }: { object: PlanObject; onEdit?: (objectId: string) => void; onClose: () => void }) {
+  const [open, setOpen] = React.useState(false);
+  return <div className="absolute bottom-3 left-3 right-3 rounded-lg border border-line bg-surface/95 shadow-sm sm:hidden" role="status">
+    {open && <div id="selected-piece-more" className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
+      <p className="text-xs text-fg-subtle">Furniture height is illustrative.</p>
+      {onEdit && <button type="button" className="shrink-0 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white" onClick={() => onEdit(object.id)}>Move or resize</button>}
+    </div>}
+    <div className="flex items-center gap-1 py-1 pl-3 pr-1">
+      <p className="min-w-0 flex-1 truncate text-sm"><span className="font-semibold">{object.label || "Furniture"}</span><span className="text-fg-muted"> · {Math.round(object.width)} × {Math.round(object.height)} cm</span></p>
+      <button type="button" aria-expanded={open} aria-controls="selected-piece-more" onClick={() => setOpen((value) => !value)} className="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-fg-muted hover:bg-surface-muted">{open ? "Less" : "More"}{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronUp className="size-4" aria-hidden />}</button>
+      <button type="button" aria-label="Close furniture details" onClick={onClose} className="flex size-9 items-center justify-center rounded-md text-fg-muted hover:bg-surface-muted"><X className="size-4" aria-hidden /></button>
+    </div>
+  </div>;
 }
 
 /** A floor-level outline uses the same centre and rotation as the actual object. */

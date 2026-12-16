@@ -790,10 +790,13 @@ export function Furniture3D({ object, inserts = [], mounted = false, uppers = nu
   else if (type === "dining_chair") parts = <DiningChair w={w} d={d} />;
   else if (type === "shelf") parts = <Shelf w={w} d={d} />;
   else if (type === "toilet") parts = <Toilet w={w} d={d} />;
-  else if (type === "basin") parts = <Basin w={w} d={d} />;
+  // A wall-hung basin leaves open space beneath it; the hit box fills its footprint down to the floor
+  // so a tap on or just under it doesn't fall through to the toilet beside it.
+  else if (type === "basin") parts = <><Basin w={w} d={d} /><HitBox w={w} h={0.86} d={d} y={0} /></>;
   else if (type === "shower") parts = <Shower w={w} d={d} />;
   else if (type === "sink" || type === "hob") parts = mounted
-    ? <HitBox w={w} h={0.04} d={d} y={WORKTOP.top - 0.01} />
+    // Tall enough over a sink to include its tap, which the counter draws.
+    ? <HitBox w={w} h={type === "sink" ? 0.22 : 0.04} d={d} y={WORKTOP.top - 0.01} />
     // A sink or hob on its own gets a single base unit of its own footprint.
     : <Counter w={w} d={d} inserts={[{ type, x: 0, z: 0, w: Math.max(0.1, w - 0.06), d: Math.max(0.1, d - 0.1) }]} />;
   else if (type === "counter") parts = <>
@@ -802,7 +805,8 @@ export function Furniture3D({ object, inserts = [], mounted = false, uppers = nu
   </>;
   else if (type === "fridge") parts = <Fridge w={w} d={d} />;
   else if (type === "washer") parts = <Washer w={w} d={d} />;
-  else if (type === "floor_lamp") parts = <FloorLamp w={w} d={d} />;
+  // The pole is only 2 cm thick; a hit box the size of the lamp's own footprint makes it easy to tap.
+  else if (type === "floor_lamp") parts = <><FloorLamp w={w} d={d} /><HitBox w={w} h={1.58} d={d} y={0} /></>;
   else if (type === "wardrobe" || type === "cabinet" || type === "tv_console") parts = <Storage w={w} d={d} type={type} />;
   else parts = <Part size={[w, 0.65, d]} at={[0, 0.325, 0]} colour={P.paint} finish="paint" />;
   if (TALL_TYPES.includes(type)) {

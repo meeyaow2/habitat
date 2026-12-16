@@ -14,6 +14,7 @@ import {
 import { docBounds, furnitureAccessBlocked, furnitureAccessZones, furniturePlacementIssues, moveBoundaryCorner, moveRoom, moveWallBoundary, newId, objectBounds, roomLabelPlacement, roomPolygon, snapFurnitureToRoom, withPolygon, type FloorDoc, type PlanObject, type Rect as R } from "./model";
 import { FURNITURE_FILL, FURNITURE_STROKE, PLAN, ROOM_FILL, ROOM_FILL_SELECTED } from "./palette";
 import { iconImage } from "./icon-images";
+import { useCoarsePointer } from "@/lib/client/use-coarse-pointer";
 
 Konva.dragDistance = 4;
 Konva.hitOnDragEnabled = true;
@@ -64,6 +65,13 @@ type Props = {
   showClearances?: boolean;
   onKeyDown?: (e: React.KeyboardEvent) => void;
   onDeleteSelection?: () => void;
+  /**
+   * Handles on the selected piece. "full": corner resize handles and the rotate handle (mouse).
+   * "move": an outline only, so dragging anywhere on the piece moves it (touch).
+   * "resize": larger corner handles set just outside the piece, after an explicit Resize action.
+   * Defaults to "move" on touchscreens and "full" otherwise.
+   */
+  furnitureHandles?: "full" | "move" | "resize";
 };
 
 const MIN_SCALE = 0.05;
@@ -87,6 +95,8 @@ const PROMPTS: Record<Tool, [string, string?]> = {
 
 export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCanvas(props, ref) {
   const { doc, editable, tool, settings, extent, selection, onSelect, onCommit, markers, onOpenAsset, onDropAsset, illustrative, height } = props;
+  const coarse = useCoarsePointer();
+  const handles = props.furnitureHandles ?? (coarse ? "move" : "full");
   const g = doc.geometry;
   const containerRef = React.useRef<HTMLDivElement>(null);
   const stageRef = React.useRef<Konva.Stage>(null);
@@ -168,7 +178,9 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
     const node = selectedFurniture ? stage.findOne((candidate: Konva.Node) => candidate.id() === selectedFurniture.id) : undefined;
     transformer.nodes(node ? [node] : []);
     transformer.getLayer()?.batchDraw();
-  }, [selectedFurniture, doc.objects]);
+    // The stage only mounts once the container has a width, so a piece that arrives already
+    // selected (from the 3D view's Move or resize) is attached on that first sized render.
+  }, [selectedFurniture, doc.objects, width, handles]);
 
   const zoomAround = React.useCallback((factor: number, point?: Pt) => {
     setView((v) => {
@@ -182,9 +194,10 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
   // ---------------------------------------------------------------- prompts
   React.useEffect(() => {
     const [first, next] = PROMPTS[editable ? tool : "select"];
-    props.onPrompt(draft.length > 0 && next ? next : editable ? first : "View mode — select an item to see its details · switch to Edit to draw");
+    const text = draft.length > 0 && next ? next : editable ? first : "View mode — select an item to see its details · switch to Edit to draw";
+    props.onPrompt(coarse && tool === "pan" ? "Pinch to zoom · drag to pan" : text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, draft.length, editable]);
+  }, [tool, draft.length, editable, coarse]);
 
   React.useEffect(() => {
     const down = (e: KeyboardEvent) => e.code === "Space" && !(e.target as HTMLElement).closest("input,textarea") && setSpaceDown(true);
@@ -873,8 +886,11 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
   const objectTransformEnd = (o: PlanObject) => (e: Konva.KonvaEventObject<Event>) => {
     e.cancelBubble = true;
     const node = e.target;
-    const width = Math.max(20, Math.round(o.width * Math.abs(node.scaleX())));
-    const height = Math.max(20, Math.round(o.height * Math.abs(node.scaleY())));
+    // The handles scale the plan's x and y axes; a piece turned 90° has its depth along x.
+    const sideways = o.rotation % 180 !== 0;
+    const scaleX = Math.abs(node.scaleX()), scaleY = Math.abs(node.scaleY());
+    const width = Math.max(20, Math.round(o.width * (sideways ? scaleY : scaleX)));
+    const height = Math.max(20, Math.round(o.height * (sideways ? scaleX : scaleY)));
     const rotation = ((Math.round((o.rotation + node.rotation()) / 90) * 90) % 360 + 360) % 360;
     const x = Math.round(node.x() - width / 2);
     const y = Math.round(node.y() - height / 2);
@@ -1023,22 +1039,24 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
           <Layer listening={!drawing}>
             {editable && selectedFurniture && (
               <>
+                {/* The transformer draws in screen pixels whatever the plan's zoom, so its sizes are not divided by the scale. */}
                 <Transformer
                   ref={furnitureTransformerRef}
-                  enabledAnchors={["top-left", "top-right", "bottom-left", "bottom-right"]}
+                  enabledAnchors={handles === "move" ? [] : ["top-left", "top-right", "bottom-left", "bottom-right"]}
                   keepRatio={false}
                   flipEnabled={false}
-                  rotateEnabled
+                  rotateEnabled={handles === "full"}
                   rotationSnaps={[0, 90, 180, 270]}
                   rotationSnapTolerance={45}
-                  anchorSize={px(10)}
-                  anchorCornerRadius={px(3)}
+                  anchorSize={handles === "resize" ? 20 : 10}
+                  anchorCornerRadius={handles === "resize" ? 10 : 3}
+                  padding={handles === "resize" ? 8 : 0}
                   anchorFill={PLAN.white}
                   anchorStroke={PLAN.accent}
-                  anchorStrokeWidth={px(2)}
+                  anchorStrokeWidth={2}
                   borderStroke={PLAN.accent}
-                  borderStrokeWidth={px(1.5)}
-                  rotateAnchorOffset={px(28)}
+                  borderStrokeWidth={1.5}
+                  rotateAnchorOffset={28}
                   boundBoxFunc={(oldBox, newBox) => newBox.width < 20 || newBox.height < 20 ? oldBox : newBox}
                 />
                 {props.onDeleteSelection && (() => {

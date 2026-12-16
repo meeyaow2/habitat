@@ -10,6 +10,16 @@ import { cn } from "@/lib/utils";
 import { areaM2, FURNITURE_TYPES, ROOM_TYPES, type FloorDoc, type PlanObject, type RoomShape, type RoomType } from "./model";
 import type { Selection } from "./canvas";
 import { useOnChange } from "@/lib/client/use-on-change";
+import { useCoarsePointer } from "@/lib/client/use-coarse-pointer";
+
+/** How to move and resize a piece, worded for a finger or a mouse. */
+export function FurnitureHandleHint({ adding = false, className }: { adding?: boolean; className?: string }) {
+  const coarse = useCoarsePointer();
+  const text = adding
+    ? coarse ? "Add a piece, then drag it into place. Select it to rotate or resize it." : "Add a piece, then drag it into place. Select it for resize and rotate handles."
+    : coarse ? "Drag on the plan to move it. Change the width and depth here to resize it." : "Drag on the plan. Use the corner handles to resize and the round handle to rotate.";
+  return <p className={className}>{text}</p>;
+}
 
 export type TwinAsset = {
   id: string;
@@ -46,7 +56,7 @@ export function AddPanel({ onAddRoom, onAddBalcony, onAddFurniture }: { onAddRoo
         </div>
       </PanelSection>
       <PanelSection title="Furniture">
-        <p className="mb-2 text-xs text-fg-muted">Add a piece, then drag it into place. Select it for resize and rotate handles.</p>
+        <FurnitureHandleHint adding className="mb-2 text-xs text-fg-muted" />
         <div className="grid grid-cols-2 gap-1.5" id="add-furniture">
           {FURNITURE_TYPES.filter((f) => BEGINNER_FURNITURE.includes(f.value)).map((f) => (
             <button key={f.value} type="button" onClick={() => onAddFurniture(f.value)} className="min-h-9 rounded-sm border border-line bg-surface px-2 py-1.5 text-left text-xs font-medium text-fg-muted hover:border-line-strong hover:text-fg">
@@ -115,7 +125,7 @@ export function LayersPanel({ doc, selection, onSelect, assetName }: { doc: Floo
     <PanelSection title="Layers">
       <ul className="-mx-1 max-h-72 overflow-y-auto" aria-label="Rooms and objects">
         {doc.rooms.map((r) => item({ kind: "room", id: r.id }, r.name, `${areaM2(r)} m²`))}
-        {doc.objects.map((o) => item({ kind: "object", id: o.id }, o.kind === "asset" ? assetName(o.assetId!) : o.label ?? "Furniture", o.kind === "asset" ? "item" : "furniture"))}
+        {doc.objects.map((o) => item({ kind: "object", id: o.id }, o.kind === "asset" ? assetName(o.assetId!) : o.label ?? "Furniture", o.kind === "asset" ? "warranty marker" : "furniture"))}
       </ul>
     </PanelSection>
   );
@@ -235,7 +245,7 @@ export function PropertiesPanel({
   const update = (patch: Partial<PlanObject>) => onChange({ ...doc, objects: doc.objects.map((x) => (x.id === o.id ? { ...x, ...patch } : x)) });
   if (o.kind === "asset") {
     return (
-      <PanelSection title="Placed item">
+      <PanelSection title="Warranty marker">
         <p className="font-medium">{assetName(o.assetId!)}</p>
         <p className="mt-0.5 text-xs text-fg-muted">Its room is set automatically from where it sits when you save.</p>
         <div className="mt-3 flex flex-col gap-3">

@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useCoarsePointer } from "@/lib/client/use-coarse-pointer";
 import { CadProperties } from "@/features/home/cad-panels";
 import { polygonArea, rectPolygon, wallsFromPolygons } from "@/features/home/cad";
 import type { CanvasHandle, DraftSettings, Layers, MarkerInfo, Selection, Tool } from "@/features/home/canvas";
-import { AddPanel, LayersPanel, PanelSection } from "@/features/home/edit-panels";
+import { AddPanel, CommitInput, LayersPanel, PanelSection } from "@/features/home/edit-panels";
 import { historyReducer, initHistory } from "@/features/home/editor-store";
 import { boundsOf, docBounds, furnitureSpec, moveRoom, moveWallBoundary, newId, placeAtCentre, roomPolygon, scaleFloorProportionally, type FloorDoc, type PlanObject, type RoomType } from "@/features/home/model";
 import { PlanPreview } from "@/features/home/plan-preview";
@@ -75,10 +76,20 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
   const [dimensionBasis, setDimensionBasis] = React.useState<"width" | "depth">("width");
   const [dimensionMetres, setDimensionMetres] = React.useState("");
   const canvasRef = React.useRef<CanvasHandle>(null);
+  // On touchscreens a drag on a piece only moves it; resizing waits for an explicit Resize.
+  const coarse = useCoarsePointer();
+  const [resizingId, setResizingId] = React.useState<string | null>(null);
+  const [pieceSelected3d, setPieceSelected3d] = React.useState(false);
   const doc = history.present;
   const arrangements = homeArrangements({ ...home, doc });
   const activeArrangement = home.activeArrangementId ?? arrangements[0].id;
   const selectedFurniture = selection?.kind === "object" ? doc.objects.find((object) => object.id === selection.id && object.kind === "furniture") : undefined;
+  const resizing = !!selectedFurniture && resizingId === selectedFurniture.id;
+  const resizeSelection = (size: { width?: number; height?: number }) => {
+    if (!selectedFurniture) return;
+    commit({ ...doc, objects: doc.objects.map((o) => o.id === selectedFurniture.id ? { ...o, ...size } : o) });
+  };
+  const sizeInput = (v: string) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 10 && n <= 2000 ? n : null; };
   const flatBounds = React.useMemo(() => boundsOf(doc.rooms) ?? { x: 0, y: 0, width: 0, height: 0 }, [doc.rooms]);
   const floorAreaM2 = React.useMemo(() => doc.rooms.reduce((sum, room) => sum + polygonArea(roomPolygon(room)), 0) / 10000, [doc.rooms]);
   const template = getTemplate(home.templateKey);
@@ -330,8 +341,9 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
               </div>
             </PanelSection>}
             <AddPanel onAddRoom={() => addSpace("other", "New room", 300, 260)} onAddBalcony={() => addSpace("balcony", "Balcony", 280, 140)} onAddFurniture={addFurniture} />
-            <PanelSection title="Add appliance">
-              <div className="flex flex-wrap gap-1.5">{[["air_conditioner", "Aircon"], ["washing_machine", "Washing machine"], ["refrigerator", "Refrigerator"]].map(([value, label]) => <Button key={value} size="sm" variant="secondary" onClick={() => addAppliance(value)}><Plus aria-hidden /> {label}</Button>)}</div>
+            <PanelSection title="Warranty markers">
+              <p className="mb-2 text-xs text-fg-muted">A marker pins an appliance’s warranty and service details to the plan. It doesn’t add furniture.</p>
+              <div className="flex flex-wrap gap-1.5">{[["air_conditioner", "Aircon warranty"], ["washing_machine", "Washing machine warranty"], ["refrigerator", "Fridge warranty"]].map(([value, label]) => <Button key={value} size="sm" variant="secondary" onClick={() => addAppliance(value)}><Plus aria-hidden /> {label}</Button>)}</div>
             </PanelSection>
             <CadProperties doc={doc} selection={selection} onChange={commit} onDelete={removeSelection} onDuplicate={duplicateSelection} onRotate={rotateSelection} onNudge={nudgeSelection} assetName={assetName} illustrative level={null} onOpenAsset={(id) => { setDrawerAsset(id); switchMode("view"); }} />
             <LayersPanel doc={doc} selection={selection} onSelect={setSelection} assetName={assetName} />
@@ -341,16 +353,26 @@ export function GuestEditor({ initialHome, initialEdit = false }: { initialHome:
         <main ref={planContainerRef} className="relative min-w-0 flex-1 bg-[var(--plan-bg)]" aria-label="Floor plan editor">
           {view === "compare" ? <div className="grid gap-4 p-4 lg:grid-cols-2">
             {arrangements.map((option) => <section key={option.id} className="rounded-xl border border-line bg-surface p-4"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">{option.name}</h2><Button size="sm" variant="secondary" onClick={() => changeArrangement(option.id)}>Edit {option.name}</Button></div><PlanPreview rooms={option.doc.rooms} objects={option.doc.objects} geometry={option.doc.geometry} labels title={option.name} className="aspect-[4/3] w-full" /></section>)}
-          </div> : view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} onEditObject={(id) => { switchMode("edit"); setSelection({ kind: "object", id }); }} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} showClearances={showClearances} onDeleteSelection={removeSelection} onKeyDown={(event) => {
+          </div> : view === "3d" ? <div style={{ height: canvasHeight }}><Home3DBoundary onBack={() => setView("plan")}><Viewer3D doc={doc} wallHeight={260} pins={markers} onOpenAsset={setDrawerAsset} onEditObject={(id) => { switchMode("edit"); setSelection({ kind: "object", id }); }} onSelectionChange={setPieceSelected3d} touch={coarse} /></Home3DBoundary></div> : <PlanCanvas ref={canvasRef} doc={doc} editable={mode === "edit"} tool={tool} settings={SETTINGS} extent={{ width: 1900, height: 1450 }} selection={selection} onSelect={setSelection} onCommit={commit} markers={markers} onOpenAsset={setDrawerAsset} onDropAsset={() => {}} onCursor={() => {}} onPrompt={setPrompt} onRequestText={() => {}} onMeasure={() => {}} illustrative height={canvasHeight} ariaLabel={`${home.name} floor plan`} showMeasurements={showMeasurements} showClearances={showClearances} onDeleteSelection={removeSelection} furnitureHandles={!coarse ? "full" : resizing ? "resize" : "move"} onKeyDown={(event) => {
             if ((event.key === "Delete" || event.key === "Backspace") && selection?.kind === "object") { event.preventDefault(); removeSelection(); }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); dispatch({ type: event.shiftKey ? "redo" : "undo" }); }
           }} />}
           {mode === "edit" && selectedFurniture && <div className="absolute left-1/2 top-3 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-line bg-surface p-2 shadow-sm" aria-label="Selected furniture actions">
             <span className="px-2 text-sm">{selectedFurniture.label} · {Math.round(selectedFurniture.width)} × {Math.round(selectedFurniture.height)} cm</span>
-            <Button size="sm" variant="secondary" onClick={rotateSelection}>Rotate piece</Button><Button size="sm" variant="secondary" onClick={duplicateSelection}>Copy piece</Button><Button size="sm" variant="danger-ghost" onClick={removeSelection}>Remove piece</Button>
+            {resizing ? <>
+              <div className="flex items-end gap-2">
+                <div className="w-24"><CommitInput key={`w-${selectedFurniture.id}`} id="selected-width" label="Width" type="number" step="5" min="10" suffix="cm" value={String(Math.round(selectedFurniture.width))} onCommit={(v) => { const width = sizeInput(v); if (width) resizeSelection({ width }); }} /></div>
+                <div className="w-24"><CommitInput key={`d-${selectedFurniture.id}`} id="selected-depth" label="Depth" type="number" step="5" min="10" suffix="cm" value={String(Math.round(selectedFurniture.height))} onCommit={(v) => { const height = sizeInput(v); if (height) resizeSelection({ height }); }} /></div>
+              </div>
+              <Button size="sm" variant="primary" onClick={() => setResizingId(null)}>Done</Button>
+            </> : <>
+              {coarse && <Button size="sm" variant="secondary" onClick={() => setResizingId(selectedFurniture.id)}>Resize</Button>}
+              <Button size="sm" variant="secondary" onClick={rotateSelection}>Rotate piece</Button><Button size="sm" variant="secondary" onClick={duplicateSelection}>Copy piece</Button><Button size="sm" variant="danger-ghost" onClick={removeSelection}>Remove piece</Button>
+            </>}
           </div>}
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between gap-3">
-            <p className="max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">{view === "compare" ? "Choose an option to keep exploring. Each arrangement is saved separately." : showClearances && mode === "edit" ? "Dashed areas show suggested space to use wardrobes and pull out dining chairs. Adjust freely." : view === "3d" ? "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select an appliance marker to see warranty and maintenance details."}</p>
+            {/* On phones the 3D selection bar takes this spot while a piece is selected. */}
+            <p className={cn("max-w-xl rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm", view === "3d" && pieceSelected3d && "hidden sm:block")}>{view === "compare" ? "Choose an option to keep exploring. Each arrangement is saved separately." : showClearances && mode === "edit" ? "Dashed areas show suggested space to use wardrobes and pull out dining chairs. Adjust freely." : view === "3d" ? coarse ? "Pinch to zoom · drag to look around · switch to 2D plan to rearrange furniture" : "Drag to look around · scroll or pinch to zoom · switch to 2D plan to rearrange furniture" : mode === "edit" ? selection?.kind === "object" ? coarse ? resizing ? "Drag a round corner handle, or type the width and depth" : "Drag to move · Resize changes its size · Rotate piece turns it 90°" : "Drag to move · corner handles resize · round handle rotates · × removes · Alt/Option ignores wall snap" : prompt || "Start with furniture: select a piece and drag it anywhere on the plan." : "Select a warranty marker to see warranty and maintenance details."}</p>
             <p className="hidden rounded-md border border-line bg-surface/95 px-3 py-2 text-xs text-fg-subtle shadow-sm sm:block">{savedAt}</p>
           </div>
         </main>
