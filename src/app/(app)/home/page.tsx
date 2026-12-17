@@ -18,7 +18,7 @@ import { redirect } from "next/navigation";
 
 export const metadata: Metadata = { title: "My Home" };
 
-type SP = { floor?: string; edit?: string; asset?: string; welcome?: string; guest?: "sample" | "own" };
+type SP = { floor?: string; edit?: string; view?: string; asset?: string; welcome?: string; guest?: "sample" | "own" };
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -26,7 +26,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!ctx) {
     const kind = sp.guest === "own" ? "own" : "sample";
     const initial = kind === "sample" ? createSampleGuestHome() : createOwnGuestHome("hdb_4_room");
-    return <GuestEditor initialHome={initial} initialEdit={sp.edit === "1"} />;
+    return <GuestEditor initialHome={initial} initialView={sp.view === "3d" ? "3d" : "plan"} initialEdit={sp.edit === "1"} />;
   }
   if (!ctx.household || !ctx.role) redirect("/onboarding");
   const hid = ctx.household.id;
