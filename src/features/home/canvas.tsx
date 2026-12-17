@@ -79,6 +79,16 @@ const MAX_SCALE = 8;
 const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 const FONT = "Instrument Sans, system-ui, sans-serif";
 
+/**
+ * Touchscreens have no keyboard shortcuts or hover: the select and pan hints explain taps and
+ * drags instead, and the drawing tools say "Tap" where the mouse hints say "Click".
+ */
+const TOUCH_PROMPTS: Partial<Record<Tool, [string]>> = {
+  select: ["Tap a piece to select it · drag it to move · drag empty space to pan · pinch to zoom"],
+  pan: ["Drag to pan · pinch to zoom"],
+};
+const touchPrompt = (text: string) => text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap");
+
 const PROMPTS: Record<Tool, [string, string?]> = {
   select: ["Select an object to edit it · drag empty space to pan · W wall · R room · F fill room · D door · N window · M dimension · T text"],
   pan: ["Drag to pan · scroll or pinch to zoom"],
@@ -194,8 +204,11 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
   // ---------------------------------------------------------------- prompts
   React.useEffect(() => {
     const [first, next] = PROMPTS[editable ? tool : "select"];
-    const text = draft.length > 0 && next ? next : editable ? first : "View mode — select an item to see its details · switch to Edit to draw";
-    props.onPrompt(coarse && tool === "pan" ? "Pinch to zoom · drag to pan" : text);
+    const touchFirst = TOUCH_PROMPTS[tool]?.[0];
+    const text = draft.length > 0 && next ? (coarse ? touchPrompt(next) : next)
+      : editable ? (coarse ? touchFirst ?? touchPrompt(first) : first)
+      : "View mode — select an item to see its details · switch to Edit to draw";
+    props.onPrompt(text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, draft.length, editable, coarse]);
 

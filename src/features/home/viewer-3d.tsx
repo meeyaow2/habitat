@@ -613,13 +613,13 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject, onS
       <div className="pointer-events-none absolute bottom-20 left-3 hidden rounded-md sm:block border border-line bg-surface/95 px-3 py-2 text-xs text-fg-muted shadow-sm">
         {hover ? <span className="font-medium text-fg">{hover}</span> : `Select furniture for sizes · drag to orbit · ${touch ? "pinch" : "scroll"} to zoom`}
       </div>
-      {/* Phones: one row. The walls toggle and Reset view stay visible; angle and labels sit in a menu. */}
-      <div className="absolute right-3 top-3 flex items-center gap-2 sm:hidden" aria-label="3D view controls">
-        <Segmented size="sm" label="Walls" value={cut} onChange={setCut} options={[{ value: "full", label: "Full walls" }, { value: "cutaway", label: "Dollhouse" }]} />
-        <button type="button" onClick={() => setViewKey((k) => k + 1)} className="h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs hover:text-fg">Reset view</button>
+      {/* Phones: one row. The walls toggle and Reset view stay visible; angle and labels sit in View options. */}
+      <div className="absolute right-3 top-3 flex flex-nowrap items-center gap-1.5 sm:hidden" aria-label="3D view controls">
+        <Segmented size="sm" className="shrink-0" label="Walls" value={cut} onChange={setCut} options={[{ value: "full", label: "Full walls" }, { value: "cutaway", label: "Dollhouse" }]} />
+        <button type="button" onClick={() => setViewKey((k) => k + 1)} className="h-8 shrink-0 whitespace-nowrap rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-fg-muted shadow-xs hover:text-fg">Reset view</button>
         <Menu>
           <MenuTrigger asChild>
-            <button type="button" aria-label="More view options" className="flex h-8 items-center gap-1 rounded-md border border-line bg-surface pl-2.5 pr-2 text-xs font-medium text-fg-muted shadow-xs hover:text-fg data-[state=open]:text-fg">More <ChevronDown className="size-3.5" aria-hidden /></button>
+            <button type="button" className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line bg-surface pl-2.5 pr-2 text-xs font-medium text-fg-muted shadow-xs hover:text-fg data-[state=open]:text-fg">View options <ChevronDown className="size-3.5" aria-hidden /></button>
           </MenuTrigger>
           <MenuContent className="min-w-44">
             <MenuLabel>Viewing angle</MenuLabel>
@@ -650,7 +650,7 @@ export function Viewer3D({ doc, wallHeight, pins, onOpenAsset, onEditObject, onS
 
 /**
  * Phones: a one-line bar at the foot of the view with the piece's name and size, so the
- * model above stays visible and tappable. "More" opens the note and the edit action.
+ * model above stays visible and tappable. "Piece details" opens the note and the edit action.
  */
 function PhoneSelectionBar({ object, onEdit, onClose }: { object: PlanObject; onEdit?: (objectId: string) => void; onClose: () => void }) {
   const [open, setOpen] = React.useState(false);
@@ -661,7 +661,7 @@ function PhoneSelectionBar({ object, onEdit, onClose }: { object: PlanObject; on
     </div>}
     <div className="flex items-center gap-1 py-1 pl-3 pr-1">
       <p className="min-w-0 flex-1 truncate text-sm"><span className="font-semibold">{object.label || "Furniture"}</span><span className="text-fg-muted"> · {Math.round(object.width)} × {Math.round(object.height)} cm</span></p>
-      <button type="button" aria-expanded={open} aria-controls="selected-piece-more" onClick={() => setOpen((value) => !value)} className="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-fg-muted hover:bg-surface-muted">{open ? "Less" : "More"}{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronUp className="size-4" aria-hidden />}</button>
+      <button type="button" aria-expanded={open} aria-controls="selected-piece-more" onClick={() => setOpen((value) => !value)} className="flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-sm text-fg-muted hover:bg-surface-muted">Piece details{open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronUp className="size-4" aria-hidden />}</button>
       <button type="button" aria-label="Close furniture details" onClick={onClose} className="flex size-9 items-center justify-center rounded-md text-fg-muted hover:bg-surface-muted"><X className="size-4" aria-hidden /></button>
     </div>
   </div>;

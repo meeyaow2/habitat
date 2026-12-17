@@ -131,12 +131,18 @@ export function LayersPanel({ doc, selection, onSelect, assetName }: { doc: Floo
   );
 }
 
-export function CommitInput({ value, onCommit, label, id, type = "text", step, min, suffix }: { value: string; onCommit: (v: string) => void; label: string; id: string; type?: string; step?: string; min?: string; suffix?: string }) {
+export function CommitInput({ value, onCommit, label, id, type = "text", step, min, suffix, prefix, hideLabel = false }: {
+  value: string; onCommit: (v: string) => void; label: string; id: string; type?: string; step?: string; min?: string; suffix?: string;
+  /** Short text inside the field on the left, such as "W", for compact one-row layouts. */
+  prefix?: string;
+  /** Keep the label for screen readers only; pair it with a prefix so sighted users still know the field. */
+  hideLabel?: boolean;
+}) {
   const [draft, setDraft] = React.useState(value);
   useOnChange(value, (v) => setDraft(v));
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-fg-muted">{label}</label>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-xs font-medium text-fg-muted"}>{label}</label>
       <div className="relative">
         <Input
           id={id}
@@ -155,8 +161,9 @@ export function CommitInput({ value, onCommit, label, id, type = "text", step, m
             }
             if (e.key === "Escape") setDraft(value);
           }}
-          className={cn(suffix && "pr-8")}
+          className={cn(suffix && "pr-8", prefix && "pl-7")}
         />
+        {prefix && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-fg-subtle" aria-hidden>{prefix}</span>}
         {suffix && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-fg-subtle">{suffix}</span>}
       </div>
     </div>
