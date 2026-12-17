@@ -220,6 +220,8 @@ function HitBox({ w, h, d, y }: { w: number; h: number; d: number; y: number }) 
 }
 
 function Sofa({ w, d, armchair }: { w: number; d: number; armchair: boolean }) {
+  const upholstery = armchair ? "#78846b" : "#b69d82";
+  const cushions = armchair ? "#aab392" : "#d1b99f";
   const foot = 0.11;
   const arm = Math.min(0.18, Math.max(0.11, w * 0.085));
   const backDepth = Math.min(0.2, d * 0.22);
@@ -230,16 +232,16 @@ function Sofa({ w, d, armchair }: { w: number; d: number; armchair: boolean }) {
   const baseTop = 0.3;
   return <>
     <Legs w={w} d={d} top={foot} inset={0.07} size={0.05} colour={P.oakDeep} taper />
-    <Part size={[w, baseTop - foot, d]} at={[0, (baseTop + foot) / 2, 0]} colour={P.linen} finish="soft" radius={0.04} />
+    <Part size={[w, baseTop - foot, d]} at={[0, (baseTop + foot) / 2, 0]} colour={upholstery} finish="soft" radius={0.04} />
     {[-1, 1].map((side) => (
-      <Part key={side} size={[arm, 0.62 - foot, d]} at={[side * (w / 2 - arm / 2), (0.62 + foot) / 2, 0]} colour={P.linen} finish="soft" radius={0.05} />
+      <Part key={side} size={[arm, 0.62 - foot, d]} at={[side * (w / 2 - arm / 2), (0.62 + foot) / 2, 0]} colour={upholstery} finish="soft" radius={0.05} />
     ))}
-    <Part size={[inner + 0.01, 0.8 - foot, backDepth]} at={[0, (0.8 + foot) / 2, -d / 2 + backDepth / 2]} colour={P.linen} finish="soft" radius={0.05} />
+    <Part size={[inner + 0.01, 0.8 - foot, backDepth]} at={[0, (0.8 + foot) / 2, -d / 2 + backDepth / 2]} colour={upholstery} finish="soft" radius={0.05} />
     {Array.from({ length: seats }, (_, i) => {
       const x = -inner / 2 + seatWidth * (i + 0.5);
       return <group key={i}>
-        <Part size={[seatWidth - 0.014, 0.15, seatDepth]} at={[x, baseTop + 0.07, d / 2 - seatDepth / 2 - 0.01]} colour={P.linenLight} finish="soft" radius={0.05} />
-        <Part size={[seatWidth - 0.02, 0.4, 0.15]} at={[x, baseTop + 0.35, -d / 2 + backDepth + 0.06]} rotation={[-0.16, 0, 0]} colour={P.linenLight} finish="soft" radius={0.06} />
+        <Part size={[seatWidth - 0.014, 0.15, seatDepth]} at={[x, baseTop + 0.07, d / 2 - seatDepth / 2 - 0.01]} colour={cushions} finish="soft" radius={0.05} />
+        <Part size={[seatWidth - 0.02, 0.4, 0.15]} at={[x, baseTop + 0.35, -d / 2 + backDepth + 0.06]} rotation={[-0.16, 0, 0]} colour={cushions} finish="soft" radius={0.06} />
       </group>;
     })}
     {!armchair && <Part size={[0.36, 0.34, 0.12]} at={[-inner / 2 + 0.24, baseTop + 0.34, -d / 2 + backDepth + 0.18]} rotation={[-0.3, 0.35, 0.08]} colour={P.terracotta} finish="soft" radius={0.05} />}

@@ -13,5 +13,6 @@ export function GuestHome() {
     [kind],
   );
 
-  return <GuestEditor key={kind} initialHome={initialHome} initialEdit={searchParams.get("edit") === "1"} />;
+  const view = searchParams.get("view") === "3d" ? "3d" : "plan";
+  return <GuestEditor key={`${kind}-${view}`} initialHome={initialHome} initialView={view} initialEdit={searchParams.get("edit") === "1"} />;
 }

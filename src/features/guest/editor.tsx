@@ -55,11 +55,15 @@ const TOOLS: { tool: Tool; label: string; icon: React.ReactNode }[] = [
   { tool: "window", label: "Window", icon: <AppWindow /> },
 ];
 
-export function GuestEditor({ initialHome, initialEdit = false }: { initialHome: GuestHome; initialEdit?: boolean }) {
+export function GuestEditor({ initialHome, initialEdit = false, initialView = "plan" }: {
+  initialHome: GuestHome;
+  initialEdit?: boolean;
+  initialView?: "plan" | "3d";
+}) {
   const [home, setHome] = React.useState(initialHome);
   const [history, dispatch] = React.useReducer(historyReducer, initialHome.doc, initHistory);
-  const [mode, setMode] = React.useState<"view" | "edit">(initialEdit ? "edit" : "view");
-  const [view, setView] = React.useState<"plan" | "3d" | "compare">("plan");
+  const [mode, setMode] = React.useState<"view" | "edit">(initialEdit && initialView === "plan" ? "edit" : "view");
+  const [view, setView] = React.useState<"plan" | "3d" | "compare">(initialView);
   const [tool, setTool] = React.useState<Tool>("select");
   const [selection, setSelection] = React.useState<Selection>(null);
   const [drawerAsset, setDrawerAsset] = React.useState<string | null>(null);
