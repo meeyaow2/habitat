@@ -12,7 +12,8 @@ import {
   type Geometry, type Opening, type OpeningKind, type Pt, type SnapResult, type Wall,
 } from "./cad";
 import { docBounds, furnitureAccessBlocked, furnitureAccessZones, furniturePlacementIssues, moveBoundaryCorner, moveRoom, moveWallBoundary, newId, objectBounds, roomLabelPlacement, roomPolygon, snapFurnitureToRoom, withPolygon, type FloorDoc, type PlanObject, type Rect as R } from "./model";
-import { FURNITURE_FILL, FURNITURE_STROKE, PLAN, ROOM_FILL, ROOM_FILL_SELECTED } from "./palette";
+import { PLAN, ROOM_FILL, ROOM_FILL_SELECTED } from "./palette";
+import { furniturePlanStyle } from "./furniture-plan";
 import { iconImage } from "./icon-images";
 import { useCoarsePointer } from "@/lib/client/use-coarse-pointer";
 
@@ -979,6 +980,7 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
                 const sel = isSel("object", o.id);
                 const b = objectBounds(o);
                 const issues = furniturePlacementIssues(displayedDoc, o);
+                const style = furniturePlanStyle(o);
                 return (
                   <Group
                     key={o.id}
@@ -1002,8 +1004,8 @@ export const PlanCanvas = React.forwardRef<CanvasHandle, Props>(function PlanCan
                     }}
                   >
                     <Group rotation={o.rotation} offsetX={o.width / 2} offsetY={o.height / 2}>
-                      <Rect width={o.width} height={o.height} cornerRadius={6} fill={FURNITURE_FILL} stroke={issues.length ? PLAN.warning : sel ? PLAN.accent : FURNITURE_STROKE} strokeWidth={issues.length || sel ? px(2) : px(1.25)} dash={issues.length ? [px(5), px(4)] : undefined} opacity={editable ? 1 : 0.85} />
-                      <FurnitureDetail o={o} />
+                      <Rect width={o.width} height={o.height} cornerRadius={6} fill={style.fill} stroke={issues.length ? PLAN.warning : sel ? PLAN.accent : style.stroke} strokeWidth={issues.length || sel ? px(2) : px(1.25)} dash={issues.length ? [px(5), px(4)] : undefined} opacity={editable ? 1 : 0.85} />
+                      <FurnitureDetail o={o} style={style} />
                       {issues.length > 0 && <Circle x={o.width - px(7)} y={px(7)} radius={px(4)} fill={PLAN.warning} stroke={PLAN.white} strokeWidth={px(1.5)} listening={false} />}
                     </Group>
                     {(hovered === o.id || sel) && b.width * s > 54 && b.height * s > 16 && (
@@ -1198,24 +1200,15 @@ function GridShape({ extent, step, colour }: { extent: { width: number; height: 
 }
 
 /** Light line detail so furniture reads at a glance (pillows, cushions, counter edge). */
-function FurnitureDetail({ o }: { o: PlanObject }) {
-  const stroke = FURNITURE_STROKE;
-  if (o.furnitureType === "bed_double" || o.furnitureType === "bed_single") {
-    const pillows = o.furnitureType === "bed_double" ? 2 : 1;
-    const pw = (o.width - 30) / pillows;
-    return (
-      <Group listening={false}>
-        {Array.from({ length: pillows }).map((_, i) => (
-          <Rect key={i} x={15 + i * pw + 4} y={12} width={pw - 8} height={30} cornerRadius={6} stroke={stroke} strokeWidth={2} />
-        ))}
-        <Line points={[0, 55, o.width, 55]} stroke={stroke} strokeWidth={2} />
-      </Group>
-    );
-  }
-  if (o.furnitureType === "sofa") return <Rect listening={false} x={12} y={o.height * 0.35} width={o.width - 24} height={o.height * 0.55} cornerRadius={6} stroke={stroke} strokeWidth={2} />;
-  if (o.furnitureType === "dining_table") return <Rect listening={false} x={10} y={10} width={o.width - 20} height={o.height - 20} cornerRadius={4} stroke={stroke} strokeWidth={1.5} dash={[6, 4]} />;
-  if (o.furnitureType === "counter") return <Line listening={false} points={[0, o.height - 12, o.width, o.height - 12]} stroke={stroke} strokeWidth={2} />;
-  if (o.furnitureType === "dining_chair") return <Rect listening={false} x={7} y={7} width={o.width - 14} height={o.height - 14} cornerRadius={8} stroke={stroke} strokeWidth={2} />;
+function FurnitureDetail({ o, style }: { o: PlanObject; style: ReturnType<typeof furniturePlanStyle> }) {
+  const { parts, stroke } = style;
+  if (parts.length) return (
+    <Group listening={false}>
+      {parts.map((part, index) => part.kind === "rect"
+        ? <Rect key={index} x={part.x} y={part.y} width={part.width} height={part.height} cornerRadius={part.radius} fill={part.fill} stroke={stroke} strokeWidth={1.6} />
+        : <Line key={index} points={[part.x1, part.y1, part.x2, part.y2]} stroke={stroke} strokeWidth={1.6} />)}
+    </Group>
+  );
   if (o.furnitureType === "toilet") return <Group listening={false}><Rect x={10} y={5} width={o.width - 20} height={18} cornerRadius={4} stroke={stroke} strokeWidth={2} /><Circle x={o.width / 2} y={o.height * 0.62} radius={Math.min(o.width * 0.34, o.height * 0.24)} stroke={stroke} strokeWidth={2} /></Group>;
   if (o.furnitureType === "basin" || o.furnitureType === "sink") return <Group listening={false}><Rect x={6} y={6} width={o.width - 12} height={o.height - 12} cornerRadius={8} stroke={stroke} strokeWidth={2} /><Circle x={o.width / 2} y={o.height / 2} radius={4} fill={stroke} /></Group>;
   if (o.furnitureType === "shower") return <Group listening={false}><Line points={[8, 8, o.width - 8, o.height - 8]} stroke={stroke} strokeWidth={1.5} /><Line points={[o.width - 8, 8, 8, o.height - 8]} stroke={stroke} strokeWidth={1.5} /><Circle x={o.width / 2} y={o.height / 2} radius={8} stroke={stroke} strokeWidth={2} /></Group>;

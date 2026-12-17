@@ -1,6 +1,7 @@
 import { add, doorSymbol, EMPTY_GEOMETRY, mul, openingSpan, perp, sub, unit, wallSegments, type Geometry } from "./cad";
 import { boundsOf, roomLabelPlacement, roomPolygon, type FloorDoc, type PlanObject, type RoomShape } from "./model";
-import { FURNITURE_FILL, FURNITURE_STROKE, ROOM_FILL } from "./palette";
+import { ROOM_FILL } from "./palette";
+import { furniturePlanStyle } from "./furniture-plan";
 
 type Marker = { x: number; y: number; tone?: "neutral" | "warning" | "danger" };
 
@@ -65,19 +66,20 @@ export function PlanPreview({ rooms, objects = [], geometry, markers = [], label
 }
 
 function PreviewObject({ object }: { object: PlanObject }) {
+  const { fill, stroke, parts } = furniturePlanStyle(object);
   const cx = object.x + object.width / 2;
   const cy = object.y + object.height / 2;
   return <g transform={`translate(${cx} ${cy}) rotate(${object.rotation}) translate(${-object.width / 2} ${-object.height / 2})`}>
-    <rect width={object.width} height={object.height} rx={5} fill={FURNITURE_FILL} stroke={FURNITURE_STROKE} strokeWidth={2.5} />
-    {(object.furnitureType === "bed_double" || object.furnitureType === "bed_single") && <g fill="none" stroke={FURNITURE_STROKE} strokeWidth={2}><rect x={12} y={10} width={object.width - 24} height={30} rx={5} /><line x1={0} y1={52} x2={object.width} y2={52} /></g>}
-    {object.furnitureType === "sofa" && <rect x={10} y={object.height * .35} width={object.width - 20} height={object.height * .52} rx={8} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
-    {object.furnitureType === "dining_table" && <g>{[-18, object.height + 18].map((y) => <g key={y}>{[object.width * .25, object.width * .75].map((x) => <rect key={x} x={x - 15} y={y - 15} width={30} height={30} rx={7} fill={FURNITURE_FILL} stroke={FURNITURE_STROKE} strokeWidth={2} />)}</g>)}</g>}
-    {(object.furnitureType === "sink" || object.furnitureType === "basin") && <rect x={7} y={7} width={object.width - 14} height={object.height - 14} rx={7} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
-    {object.furnitureType === "hob" && <g fill="none" stroke={FURNITURE_STROKE} strokeWidth={2}>{[[.3,.3],[.7,.3],[.3,.7],[.7,.7]].map(([x,y], i) => <circle key={i} cx={object.width*x} cy={object.height*y} r={8} />)}</g>}
-    {object.furnitureType === "toilet" && <ellipse cx={object.width / 2} cy={object.height * .62} rx={object.width * .3} ry={object.height * .22} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
-    {object.furnitureType === "washer" && <circle cx={object.width / 2} cy={object.height * .55} r={Math.min(object.width, object.height) * .3} fill="none" stroke={FURNITURE_STROKE} strokeWidth={2} />}
-    {object.furnitureType === "fridge" && <line x1={4} y1={object.height - 9} x2={object.width - 4} y2={object.height - 9} stroke={FURNITURE_STROKE} strokeWidth={2} />}
-    {object.furnitureType === "floor_lamp" && <circle cx={object.width / 2} cy={object.height / 2} r={Math.min(object.width, object.height) * .38} fill="none" stroke={FURNITURE_STROKE} strokeWidth={1.5} />}
-    {object.furnitureType === "shower" && <g stroke={FURNITURE_STROKE} strokeWidth={1.5}><line x1={8} y1={8} x2={object.width - 8} y2={object.height - 8} /><line x1={object.width - 8} y1={8} x2={8} y2={object.height - 8} /></g>}
+    <rect width={object.width} height={object.height} rx={5} fill={fill} stroke={stroke} strokeWidth={2.5} />
+    {parts.map((part, index) => part.kind === "rect"
+      ? <rect key={index} x={part.x} y={part.y} width={part.width} height={part.height} rx={part.radius} fill={part.fill} stroke={stroke} strokeWidth={1.6} />
+      : <line key={index} x1={part.x1} y1={part.y1} x2={part.x2} y2={part.y2} stroke={stroke} strokeWidth={1.6} />)}
+    {(object.furnitureType === "sink" || object.furnitureType === "basin") && <rect x={7} y={7} width={object.width - 14} height={object.height - 14} rx={7} fill="none" stroke={stroke} strokeWidth={2} />}
+    {object.furnitureType === "hob" && <g fill="none" stroke={stroke} strokeWidth={2}>{[[.3,.3],[.7,.3],[.3,.7],[.7,.7]].map(([x,y], i) => <circle key={i} cx={object.width*x} cy={object.height*y} r={8} />)}</g>}
+    {object.furnitureType === "toilet" && <ellipse cx={object.width / 2} cy={object.height * .62} rx={object.width * .3} ry={object.height * .22} fill="none" stroke={stroke} strokeWidth={2} />}
+    {object.furnitureType === "washer" && <circle cx={object.width / 2} cy={object.height * .55} r={Math.min(object.width, object.height) * .3} fill="none" stroke={stroke} strokeWidth={2} />}
+    {object.furnitureType === "fridge" && <line x1={4} y1={object.height - 9} x2={object.width - 4} y2={object.height - 9} stroke={stroke} strokeWidth={2} />}
+    {object.furnitureType === "floor_lamp" && <circle cx={object.width / 2} cy={object.height / 2} r={Math.min(object.width, object.height) * .38} fill="none" stroke={stroke} strokeWidth={1.5} />}
+    {object.furnitureType === "shower" && <g stroke={stroke} strokeWidth={1.5}><line x1={8} y1={8} x2={object.width - 8} y2={object.height - 8} /><line x1={object.width - 8} y1={8} x2={8} y2={object.height - 8} /></g>}
   </g>;
 }
