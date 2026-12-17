@@ -42,6 +42,8 @@ const P = {
 
 /** Section cap on a cut tall unit: lighter than the wall caps so a large cut never reads as a hole. */
 const SECTION_CAP = "#8a7f72";
+/** Half-width of the side-on band (sine of about 7°) where a tall piece keeps its current cut. */
+const SECTION_BAND = 0.12;
 /** Objects moved here are neither drawn nor hit by clicks. */
 const HIDDEN_LAYER = 31;
 
@@ -611,7 +613,7 @@ function WallMounted({ mount, children }: { mount: WallMount; children: React.Re
  * are sectioned at the interior wall cut with a dark cap, like the walls.
  * Seen from the front they stay full height.
  */
-function TallSection({ height, w, d, children }: { height: number | null; w: number; d: number; children: React.ReactNode }) {
+function TallSection({ height, top, w, d, children }: { height: number | null; top: number; w: number; d: number; children: React.ReactNode }) {
   const section = React.useMemo<SectionCut>(() => {
     const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1000);
     return { plane, planes: [plane] };
@@ -619,21 +621,35 @@ function TallSection({ height, w, d, children }: { height: number | null; w: num
   const group = React.useRef<THREE.Group>(null);
   const cap = React.useRef<THREE.Mesh>(null);
   const scratch = React.useMemo(() => ({ at: new THREE.Vector3(), front: new THREE.Vector3(), turn: new THREE.Quaternion() }), []);
-  useFrame(({ camera }) => {
+  // Which side the camera was last on, and the cut height being eased towards the goal.
+  const cut = React.useRef<{ behind: boolean; y: number | null }>({ behind: false, y: null });
+  useFrame(({ camera }, delta) => {
     if (!group.current || !cap.current) return;
-    let behind = false;
+    let goal = top;
     if (height !== null) {
       group.current.getWorldPosition(scratch.at);
       group.current.getWorldQuaternion(scratch.turn);
       scratch.front.set(0, 0, 1).applyQuaternion(scratch.turn);
-      behind = (camera.position.x - scratch.at.x) * scratch.front.x + (camera.position.z - scratch.at.z) * scratch.front.z < 0;
+      const dx = camera.position.x - scratch.at.x, dz = camera.position.z - scratch.at.z;
+      const facing = (dx * scratch.front.x + dz * scratch.front.z) / Math.max(Math.hypot(dx, dz), 1e-6);
+      // A band of about 7° either side of side-on keeps the cut from flickering as the view crosses it.
+      if (facing < -SECTION_BAND) cut.current.behind = true;
+      else if (facing > SECTION_BAND) cut.current.behind = false;
+      if (cut.current.behind) goal = height;
     }
-    placeSection(section, behind && height !== null ? height : null);
-    setShown(cap.current, behind);
+    // Ease between the cut and full height so the piece rises or lowers instead of popping.
+    const previous = cut.current.y;
+    let y = previous === null || height === null ? goal : THREE.MathUtils.damp(previous, goal, 12, Math.min(delta, 0.1));
+    if (Math.abs(y - goal) < 0.002) y = goal;
+    cut.current.y = y;
+    const cutting = y < top - 0.002;
+    placeSection(section, cutting ? y : null);
+    cap.current.position.y = y + 0.01;
+    setShown(cap.current, cutting);
   }, -1);
   return <group ref={group}>
     <SectionContext.Provider value={section}>{children}</SectionContext.Provider>
-    <mesh ref={cap} position={[0, (height ?? 0) + 0.01, 0]} receiveShadow>
+    <mesh ref={cap} position={[0, top + 0.01, 0]} receiveShadow>
       <boxGeometry args={[w, 0.02, d]} />
       <meshStandardMaterial color={SECTION_CAP} roughness={0.8} />
     </mesh>
@@ -774,10 +790,13 @@ export function Furniture3D({ object, inserts = [], mounted = false, uppers = nu
   else if (type === "dining_chair") parts = <DiningChair w={w} d={d} />;
   else if (type === "shelf") parts = <Shelf w={w} d={d} />;
   else if (type === "toilet") parts = <Toilet w={w} d={d} />;
-  else if (type === "basin") parts = <Basin w={w} d={d} />;
+  // A wall-hung basin leaves open space beneath it; the hit box fills its footprint down to the floor
+  // so a tap on or just under it doesn't fall through to the toilet beside it.
+  else if (type === "basin") parts = <><Basin w={w} d={d} /><HitBox w={w} h={0.86} d={d} y={0} /></>;
   else if (type === "shower") parts = <Shower w={w} d={d} />;
   else if (type === "sink" || type === "hob") parts = mounted
-    ? <HitBox w={w} h={0.04} d={d} y={WORKTOP.top - 0.01} />
+    // Tall enough over a sink to include its tap, which the counter draws.
+    ? <HitBox w={w} h={type === "sink" ? 0.22 : 0.04} d={d} y={WORKTOP.top - 0.01} />
     // A sink or hob on its own gets a single base unit of its own footprint.
     : <Counter w={w} d={d} inserts={[{ type, x: 0, z: 0, w: Math.max(0.1, w - 0.06), d: Math.max(0.1, d - 0.1) }]} />;
   else if (type === "counter") parts = <>
@@ -786,12 +805,13 @@ export function Furniture3D({ object, inserts = [], mounted = false, uppers = nu
   </>;
   else if (type === "fridge") parts = <Fridge w={w} d={d} />;
   else if (type === "washer") parts = <Washer w={w} d={d} />;
-  else if (type === "floor_lamp") parts = <FloorLamp w={w} d={d} />;
+  // The pole is only 2 cm thick; a hit box the size of the lamp's own footprint makes it easy to tap.
+  else if (type === "floor_lamp") parts = <><FloorLamp w={w} d={d} /><HitBox w={w} h={1.58} d={d} y={0} /></>;
   else if (type === "wardrobe" || type === "cabinet" || type === "tv_console") parts = <Storage w={w} d={d} type={type} />;
   else parts = <Part size={[w, 0.65, d]} at={[0, 0.325, 0]} colour={P.paint} finish="paint" />;
   if (TALL_TYPES.includes(type)) {
     const cut = section !== null && section < TALL_HEIGHT[type] ? section : null;
-    parts = <TallSection height={cut} w={w} d={d}>{parts}</TallSection>;
+    parts = <TallSection height={cut} top={TALL_HEIGHT[type]} w={w} d={d}>{parts}</TallSection>;
   }
   const strength = shadowStrength(type, mounted);
   return (

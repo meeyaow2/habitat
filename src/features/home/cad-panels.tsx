@@ -12,7 +12,7 @@ import {
   DOOR_STYLE_LABELS, DOOR_STYLES, type DoorStyle, type Geometry, type OpeningKind,
 } from "./cad";
 import type { Layers, LayerKey, Selection } from "./canvas";
-import { CommitInput, NudgePad, PanelSection } from "./edit-panels";
+import { CommitInput, FurnitureHandleHint, NudgePad, PanelSection } from "./edit-panels";
 import { furniturePlacementIssues, newId, resizeRoom, roomPolygon, ROOM_TYPES, setWallBoundaryLength, type FloorDoc, type PlanObject, type RoomType } from "./model";
 
 const cm = (v: string) => parseLength(v.includes("m") || v.includes("c") ? v : `${v}cm`);
@@ -238,7 +238,7 @@ export function CadProperties({
   const update = (patch: Partial<PlanObject>) => onChange({ ...doc, objects: doc.objects.map((x) => (x.id === o.id ? { ...x, ...patch } : x)) });
   if (o.kind === "asset") {
     return (
-      <PanelSection title="Placed item">
+      <PanelSection title="Warranty marker">
         <p className="font-medium">{assetName(o.assetId!)}</p>
         <p className="mt-0.5 text-xs text-fg-muted">Its room is set automatically from where it sits when you save.</p>
         <div className="mt-3 flex flex-col gap-3">
@@ -256,7 +256,7 @@ export function CadProperties({
   return (
     <PanelSection title="Furniture">
       <div className="flex flex-col gap-3">
-        <p className="text-xs text-fg-muted">Drag on the plan. Use the corner handles to resize and the round handle to rotate.</p>
+        <FurnitureHandleHint className="text-xs text-fg-muted" />
         {issues.length > 0 && <p className="rounded-md bg-warning-soft px-2.5 py-2 text-xs text-warning">Placement hint: {issues.map((issue) => issue === "overlap" ? "overlaps another piece" : issue === "outside-room" ? "crosses a room edge" : issue === "access-space" ? "may not have enough space in front to use comfortably" : "sits in a door swing").join(" · ")}. You can leave it here or adjust it.</p>}
         <p className="text-xs text-fg-muted">Use your own furniture measurements, including the frame or handles.</p>
         <CommitInput id="obj-label" label="Label" value={o.label ?? ""} onCommit={(v) => update({ label: v.trim().slice(0, 60) || null })} />
